@@ -1,11 +1,10 @@
-// Environment dressing (v3.22): painted clouds, mountain ridges, the jeep trail, leafy tree crowns,
-// sunbeams and one signature sight per course (waterfalls, lava, moon and mushrooms, northern lights).
+// Environment dressing (v3.22): painted clouds, mountain ridges, leafy tree crowns,
+// one signature sight per course (waterfalls, lava, moon and mushrooms, northern lights).
 // Everything is drawn in code. Things that repeat are merged into a single mesh to keep draw calls low.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, fbm, vnoise, clamp, lerp, smooth, canvasTex, radialTex } from './util.js';
 
-const UP = new THREE.Vector3(0, 1, 0);
 const keep = t => { t.userData.keep = true; return t; };
 const once = (cache, k, make) => cache[k] || (cache[k] = make());
 const T = {}, G = {};   // textures and geometries shared by every level
@@ -32,16 +31,16 @@ export function cloudMap() {
     return keep(t);
   });
 }
-export const SKY_FRAG = `uniform vec3 top, hor, sunCol, fogc, lit, dark; uniform vec3 sunDir; uniform sampler2D cl; uniform float t, cover, glow; varying vec3 vD;
+export const SKY_FRAG = `uniform vec3 top, hor, sunCol, fogc, lit, dark; uniform vec3 sunDir; uniform sampler2D cl; uniform float t, cover, glow, flash; uniform bool thin; varying vec3 vD;
   void main(){ vec3 d = normalize(vD); float h = d.y; vec3 c = mix(hor, top, pow(clamp(h,0.,1.),0.55)); c = mix(c, fogc, smoothstep(0.08,-0.05,h));
     float sd = max(dot(d, normalize(sunDir)), 0.); c += glow * sunCol * (pow(sd, 900.) * 3.0 + pow(sd, 18.) * 0.35 + pow(sd, 4.) * 0.12);
     if (h > 0.0) { vec2 p = d.xz / (h + 0.2) * 0.11; p.x += t * 0.004; vec2 sv = normalize(sunDir.xz + 1e-4) * 0.028;
-      float n = texture2D(cl, p).r * 0.8 + texture2D(cl, p * 3.1 + 0.37).r * 0.32;
-      float n2 = texture2D(cl, p + sv).r * 0.8 + texture2D(cl, p * 3.1 + 0.37 + sv * 3.1).r * 0.32;
+      float n = texture2D(cl, p).r; if (!thin) n = n * 0.8 + texture2D(cl, p * 3.1 + 0.37).r * 0.32;
+      float n2 = texture2D(cl, p + sv).r; if (!thin) n2 = n2 * 0.8 + texture2D(cl, p * 3.1 + 0.37 + sv * 3.1).r * 0.32;
       float a = smoothstep(0.66 - cover, 0.98 - cover, n) * smoothstep(0.0, 0.1, h);
       float l = clamp(0.52 + (n - n2) * 2.4 + glow * pow(sd, 6.) * 0.5, 0., 1.);
       vec3 cc = mix(dark, lit, l); cc = mix(cc, fogc, smoothstep(0.26, 0.02, h) * 0.75); c = mix(c, cc, a * 0.96); }
-    gl_FragColor = vec4(c, 1.0); }`;
+    gl_FragColor = vec4(c + flash * 0.38, 1.0); }`;
 export function cloudColors(E) {
   const dim = E.night || E.twilight, sc = new THREE.Color(E.sunCol), hor = new THREE.Color(E.skyHor), top = new THREE.Color(E.skyTop);
   return { lit: new THREE.Color(1, 1, 1).lerp(sc, 0.6).lerp(hor, dim ? 0.8 : 0.15).multiplyScalar(dim ? 0.45 : 1), dark: top.clone().lerp(hor, 0.45).multiplyScalar(dim ? 0.5 : 0.72) };
@@ -70,33 +69,6 @@ export function ridges(E) {
     vertexShader: 'varying vec3 vC; void main(){ vC = color; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: 'uniform vec3 fogc; uniform float shade, haze; varying vec3 vC; void main(){ gl_FragColor = vec4(mix(vC * shade, fogc, haze), 1.0); }' });
   const m = new THREE.Mesh(g, mat); m.renderOrder = -9; m.frustumCulled = false; return m;
-}
-
-/* ---------- the trail ---------- */
-function roadTex() {
-  return once(T, 'road', () => keep(canvasTex(512, 1024, (g, W, H) => {
-    const r = rng(5); g.fillStyle = '#d8d0c4'; g.fillRect(0, 0, W, H);
-    const wrap = fn => { for (const dy of [-H, 0, H]) { g.save(); g.translate(0, dy); fn(); g.restore(); } };
-    for (let i = 0; i < 520; i++) { const x = r() * W, y = r() * H, R = 10 + r() * 46, d = r() < 0.5, a = 0.06 + r() * 0.1, sq = 0.5 + r() * 0.6, ro = r() * 3; wrap(() => { g.fillStyle = d ? `rgba(70,50,30,${a})` : `rgba(255,245,225,${a})`; g.beginPath(); g.ellipse(x, y, R, R * sq, ro, 0, 7); g.fill(); }); }
-    for (const c of [0.36, 0.64]) {   // two ruts with tyre tread (the wobble is a whole number of waves, so it tiles)
-      const px = y => W * c + Math.sin(y / H * Math.PI * 4 + c * 7) * 7;
-      g.beginPath(); for (let y = 0; y <= H; y += 8) g.lineTo(px(y) - 26, y); for (let y = H; y >= 0; y -= 8) g.lineTo(px(y) + 26, y); g.closePath(); g.fillStyle = 'rgba(62,44,28,0.3)'; g.fill();
-      g.strokeStyle = 'rgba(30,20,12,0.24)'; g.lineWidth = 4; for (const e of [-26, 26]) { g.beginPath(); for (let y = 0; y <= H; y += 8) g.lineTo(px(y) + e, y); g.stroke(); }
-      g.strokeStyle = 'rgba(25,16,10,0.2)'; g.lineWidth = 5; for (let y = 0; y < H; y += 18) { const x = px(y); g.beginPath(); g.moveTo(x - 20, y + 7); g.lineTo(x, y); g.lineTo(x + 20, y + 7); g.stroke(); }
-    }
-    for (let i = 0; i < 900; i++) { const x = r() * W, y = r() * H, R = 1.5 + r() * r() * 9, t = 120 + r() * 130; g.fillStyle = 'rgba(20,14,8,0.45)'; g.beginPath(); g.ellipse(x + 1.5, y + 2, R, R * 0.7, 0, 0, 7); g.fill(); g.fillStyle = `rgb(${t},${t * 0.95},${t * 0.86})`; g.beginPath(); g.ellipse(x, y, R, R * 0.7, r() * 3, 0, 7); g.fill(); }
-    g.globalCompositeOperation = 'destination-in'; const gr = g.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.14, 'rgba(0,0,0,1)'); gr.addColorStop(0.86, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
-  }, { repeat: true })));
-}
-export function buildRoad(w) {
-  const E = w.env, hw = 3.9, nA = 8, pos = [], uv = [], idx = []; let n = 0; const P = new THREE.Vector3(), D = new THREE.Vector3(), R = new THREE.Vector3(), end = E.len + 120;
-  for (let s = -30; s < end; s += 1) { w.posAt(s, P); w.dirAt(s, D); R.crossVectors(D, UP).normalize();
-    for (let j = 0; j <= nA; j++) { const t = j / nA, o = (t - 0.5) * 2 * hw, x = P.x + R.x * o, z = P.z + R.z * o; pos.push(x, w.ground(x, z) + 0.05, z); uv.push(t, s / 9); }
-    if (s + 1 < end) for (let j = 0; j < nA; j++) { const a = n + j, b = a + nA + 1; idx.push(a, a + 1, b, a + 1, b + 1, b); }
-    n += nA + 1; }
-  const g = ribbon(pos, uv, idx); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: new THREE.Color(E.dirt).multiplyScalar(1.5), map: roadTex(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, roughness: 0.95 }));
-  m.receiveShadow = true; m.renderOrder = 1; m.frustumCulled = false; w.root.add(m);
 }
 
 /* ---------- plants ---------- */
@@ -144,9 +116,6 @@ export function cardGeo(vines) {   // the leafy shell of a broadleaf crown; norm
     const g = mergeGeometries(parts); g.userData.keep = true; return g;
   });
 }
-export function barkTex() {
-  return once(T, 'bark', () => { const t = canvasTex(256, 256, (g, W) => { g.fillStyle = '#a89a88'; g.fillRect(0, 0, W, W); const r = rng(3); for (let i = 0; i < 260; i++) { const x = r() * W, v = r() < 0.55; g.strokeStyle = v ? `rgba(40,28,18,${0.25 + r() * 0.4})` : `rgba(235,222,200,${0.12 + r() * 0.25})`; g.lineWidth = 1.5 + r() * 5; const y0 = r() * W, L = 40 + r() * 150, a = (r() - 0.5) * 12, b = (r() - 0.5) * 12; for (const dy of [-W, 0, W]) { g.beginPath(); g.moveTo(x, y0 + dy); g.bezierCurveTo(x + a, y0 + dy + L / 3, x + b, y0 + dy + L * 0.66, x, y0 + dy + L); g.stroke(); } } }, { repeat: true }); t.repeat.set(3, 1.5); return keep(t); });
-}
 export function earTex() {
   return once(T, 'ear', () => keep(canvasTex(128, 256, (g, W, H) => { g.fillStyle = '#e6f0c8'; g.fillRect(0, 0, W, H); g.strokeStyle = 'rgba(70,110,40,0.55)'; g.lineWidth = 2.5; for (let y = -30; y < H; y += 16) { g.beginPath(); g.moveTo(W / 2, y); g.quadraticCurveTo(W * 0.72, y + 16, W, y + 42); g.moveTo(W / 2, y); g.quadraticCurveTo(W * 0.28, y + 16, 0, y + 42); g.stroke(); } g.strokeStyle = '#fbfbe0'; g.lineWidth = 5; g.beginPath(); g.moveTo(W / 2, 0); g.lineTo(W / 2, H); g.stroke(); })));
 }
@@ -166,17 +135,6 @@ export function iceGeo() {
   return once(G, 'ice', () => { const c = new THREE.ConeGeometry(0.7, 5, 6, 3); c.translate(0, 2.3, 0); const p = c.attributes.position; for (let i = 0; i < p.count; i++) { const k = 1 + (vnoise(p.getX(i) * 3, p.getY(i)) - 0.5) * 0.6; p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); } c.computeVertexNormals(); const parts = [];
     for (const [x, z, k, a, b] of [[0, 0, 1.2, 0, 0], [0.9, 0.2, 0.75, 0.2, -0.3], [-0.8, 0.4, 0.65, -0.3, 0.25], [0.2, -0.9, 0.5, 0.3, 0.3]]) { const g = c.clone(); g.deleteAttribute('uv'); g.scale(k, k, k); g.rotateX(a); g.rotateZ(b); g.translate(x, 0, z); parts.push(g.toNonIndexed()); }
     const g = mergeGeometries(parts); g.userData.keep = true; return g; });
-}
-
-/* ---------- sunbeams in the dense jungle ---------- */
-export function buildBeams(w) {
-  const E = w.env; if (w.lite || !(E.veg.broad >= 150) || E.snow) return;
-  const r = rng(E.seed + 91);
-  const tex = canvasTex(64, 256, (g, W, H) => { g.clearRect(0, 0, W, H); const a = g.createLinearGradient(0, 0, W, 0); a.addColorStop(0, 'rgba(255,255,255,0)'); a.addColorStop(0.5, 'rgba(255,255,255,1)'); a.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = a; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'destination-in'; const b = g.createLinearGradient(0, 0, 0, H); b.addColorStop(0, 'rgba(0,0,0,0)'); b.addColorStop(0.3, 'rgba(0,0,0,1)'); b.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = b; g.fillRect(0, 0, W, H); });
-  const beams = [], dir = w.sunDir.clone().setY(Math.max(w.sunDir.y, 0.7)).normalize(), qq = new THREE.Quaternion().setFromUnitVectors(UP, dir);
-  for (let i = 0, n = Math.round(60 * w.quality * E.len / 430); i < n; i++) { const s = r() * E.len, side = r() < 0.5 ? -1 : 1, x = w.xr(s) + side * (2 + r() * 13), z = -s, y = w.ground(x, z) + 6.5, wd = 1.2 + r() * 2.2; if (E.river && (side < 0 || y < E.waterY + 7)) continue; for (const ang of [0, 1.57]) { const p = new THREE.PlaneGeometry(wd, 14); p.rotateY(ang + r() * 0.6); p.applyQuaternion(qq); p.translate(x, y, z); beams.push(p); } }
-  const m = new THREE.Mesh(mergeGeometries(beams), new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(E.sunCol).multiplyScalar(E.night ? 0.07 : 0.075), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
-  m.frustumCulled = false; w.root.add(m); w.beams = m;
 }
 
 /* ---------- River Gorge: waterfalls over rock walls on the far bank ---------- */

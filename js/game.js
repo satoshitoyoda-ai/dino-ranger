@@ -9,7 +9,7 @@ import { FX } from './fx.js';
 import { Convoy } from './convoy.js';
 import { audioBind, audioInit, sfx, cry, say, musicStart, musicStop, audioTick, ambOff, AC, setRain, englishVoices, resetVoice, LINES, loadRecordings, hasRec, isMine, saveRec, delRec, playRec, stopRec, startRecording, stopRecording, recording } from './audio.js';
 
-export const VERSION = '3.23.0';
+export const VERSION = '3.24.0';
 
 /* ================= settings (this device only) ================= */
 const SKEY = 'dinoRanger.v1';
@@ -739,7 +739,7 @@ function frame(dt) {
   drawHUD();
   // keep ~60 fps on the iPad: drop resolution step by step if frames are slow
   G.fpsT += dt; G.fpsN++;
-  if (G.fpsT > 2) { G.fps = G.fpsN / G.fpsT; G.fpsT = 0; G.fpsN = 0; if (G.state === 'play' && G.fps < 48) { if (PR > MIN_PR) { PR = Math.max(MIN_PR, PR - 0.15); resize(); } else if (G.fps < 42) world.shed(); } }
+  if (G.fpsT > 2) { G.fps = G.fpsN / G.fpsT; G.fpsT = 0; G.fpsN = 0; if (G.state === 'play' && G.fps < 48) { if (PR > MIN_PR) { PR = Math.max(MIN_PR, PR - 0.15); world.reduced = true; resize(); } else if (G.fps < 42) world.shed(); } }
 }
 
 /* ================= input ================= */

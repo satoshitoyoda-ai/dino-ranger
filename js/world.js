@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, smooth, fbm, vnoise, rng, canvasTex, detailTexture, radialTex } from './util.js';
 import { jeepModel } from './convoy.js';
 import * as Sc from './scenery.js';
+import * as Realism from './realism.js';
 
 export const ENV = [
   { // Fern Valley: sunny jungle valley
@@ -79,7 +80,7 @@ export class World {
     this.scene = new THREE.Scene();
     this.root = null; this.env = null; this.time = 0;
     this.windU = { value: 0 };
-    this.quality = 1;
+    this.quality = 1; this.reduced = false;
     this.trees = { n: 1, k: 1, near: 1, giants: 0 };   // tree count / size / closeness / giant emergent trees (tunable)
     // lights (persist across missions)
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1); this.scene.add(this.hemi);
@@ -99,7 +100,7 @@ export class World {
     this.lite = false; this.tick = 0;
   }
   // slow device: thin out the costliest extras (called when resolution has already dropped as far as it can)
-  shed() { if (this.lite) return; this.lite = true; this.sun.shadow.autoUpdate = false; this.sun.shadow.needsUpdate = true; if (this.beams) this.beams.visible = false; }
+  shed() { if (this.lite) return; this.lite = true; this.sun.shadow.autoUpdate = false; this.sun.shadow.needsUpdate = true; Realism.syncQuality(this); }
   setWeather(kind, instant) { this.wxT = Object.assign({}, WEATHER[kind] || WEATHER.clear); this.wxKind = kind; if (instant) Object.assign(this.wx, this.wxT); }
   setShadowSize(n) { this.sun.shadow.mapSize.set(n, n); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } }
 
@@ -141,7 +142,7 @@ export class World {
     const E = this.env = ENV[i];
     this.trees = Object.assign({ n: 1, k: 1, near: 1, giants: 0 }, E.trees);   // dense jungle on the jungle missions (v3.6)
     this.root = new THREE.Group(); this.scene.add(this.root);
-    this.beams = this.fallTex = this.lavaTex = this.auroraMat = this.skyObjs = null; this.shrooms = null;
+    this.fallTex = this.lavaTex = this.auroraMat = this.skyObjs = null; this.shrooms = null;
     this.scene.fog = new THREE.Fog(E.fog, E.fogNear, E.fogFar);
     this.scene.background = new THREE.Color(E.fog);
     // Grade through the existing filmic curve and sky fill, before weather dimming.
@@ -154,22 +155,38 @@ export class World {
     if (E.river || E.swamp) this.buildWater();
     if (E.volcano) this.buildVolcano();
     this.buildMotes();
-    Sc.buildRoad(this); Sc.buildBeams(this);
     if (E.river && !E.lagoon) Sc.buildFalls(this);
     if (E.volcano) Sc.buildLava(this);
     if (E.night) Sc.buildNight(this, this.shrooms);
     if (E.twilight) Sc.buildAurora(this);
+    Realism.build(this);
     // image-based lighting from the sky so PBR materials pick up the mood
     const envScene = new THREE.Scene(); envScene.add(this.sky.clone());
-    if (this.envRT) this.envRT.dispose();
     this.envRT = this.pmrem.fromScene(envScene, 0.02, 0.1, 1000);
     this.scene.environment = this.envRT.texture; this.scene.environmentIntensity = 0.3;
   }
   dispose() {
     if (!this.root) return;
     this.scene.remove(this.root);
-    this.root.traverse(o => { if (o.geometry && !o.geometry.userData.keep) o.geometry.dispose(); if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) { for (const k of ['map', 'normalMap', 'alphaMap', 'emissiveMap', 'bumpMap']) if (m[k] && !m[k].userData.keep) m[k].dispose(); m.dispose(); } } });
-    this.root = null;
+    const owned = new Set();
+    this.root.traverse(o => {
+      if (o.isInstancedMesh) o.dispose();
+      if (o.geometry && !o.geometry.userData.keep) owned.add(o.geometry);
+      if (!o.material) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        if (owned.has(m)) continue;
+        for (const k of ['map', 'normalMap', 'alphaMap', 'emissiveMap', 'bumpMap']) {
+          if (m[k] && !m[k].userData.keep) owned.add(m[k]);
+        }
+        owned.add(m);
+      }
+    });
+    for (const resource of owned) resource.dispose();
+    this.envRT?.dispose();
+    this.scene.environment = this.envRT = this.dressing = this.root = null;
+    this.water = this.waterMat = this.volcano = this.smoke = this.craterGlow = null;
+    this.terrain = this.sky = this.mtn = this.motes = this.vegMeshes = this.hgrid = null;
+    this.skyObjs = this.auroraMat = this.lavaTex = this.fallTex = this.shrooms = null;
   }
 
   buildSky() {
@@ -193,13 +210,15 @@ export class World {
     const nx = Math.ceil((xmax - xmin) / step) + 1, nz = Math.ceil((z0 - z1) / step) + 1;
     const pos = new Float32Array(nx * nz * 3), col = new Float32Array(nx * nz * 3), uv = new Float32Array(nx * nz * 2);
     const gA = new THREE.Color(E.grass[0]), gB = new THREE.Color(E.grass[1]), dirt = new THREE.Color(E.dirt), rock = new THREE.Color(E.rock), mud = new THREE.Color(0x5a4a34), c = new THREE.Color();
-    const H = [];
+    const H = [], bank = new Float32Array(nx * nz * 3);
+    const drainage = Realism.drainage(this, z0, step, nz);
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const x = xmin + i * step, z = z0 - j * step; H.push(this.height(x, z)); }
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
       const k = j * nx + i, x = xmin + i * step, z = z0 - j * step, h = H[k];
       pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z; uv[k * 2] = x / 6; uv[k * 2 + 1] = z / 6;
       const hx = H[j * nx + Math.min(i + 1, nx - 1)] - h, hz = H[Math.min(j + 1, nz - 1) * nx + i] - h, slope = Math.sqrt(hx * hx + hz * hz) / step;
-      const ad = Math.abs(this.roadDx(x, z)), n = fbm(x * 0.07, z * 0.07, 3);
+      bank[k * 3] = this.roadDx(x, z); bank[k * 3 + 2] = drainage[j];
+      const ad = Math.abs(bank[k * 3]), n = fbm(x * 0.07, z * 0.07, 3);
       c.copy(gA).lerp(gB, clamp(n * 1.6 - 0.3, 0, 1));
       c.lerp(dirt, smooth(5.2, 3.0, ad) * 0.95);
       if (ad < 3.4) { const r1 = Math.abs(ad - 0.95); if (r1 < 0.32) c.multiplyScalar(0.8); if (ad < 0.35) c.lerp(gA, 0.35); }
@@ -215,6 +234,8 @@ export class World {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.computeVertexNormals();
+    for (let k = 0; k < nx * nz; k++) bank[k * 3 + 1] = g.attributes.normal.getY(k);
+    g.setAttribute('bank', new THREE.BufferAttribute(bank, 3));
     if (!this.detail) { this.detail = detailTexture(5, 215, 42); this.detail.userData.keep = true; }
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, map: this.detail, roughness: 0.96, metalness: 0 });
     this.terrain = new THREE.Mesh(g, m); this.terrain.receiveShadow = true;
@@ -325,7 +346,7 @@ export class World {
   }
   buildVeg() {
     const E = this.env, V = this.vegGeoms(), leafT = this.leafTex(), r = rng(E.seed * 7), q = this.quality * E.len / 310;
-    const bark = new THREE.MeshStandardMaterial({ color: new THREE.Color(E.bark).multiplyScalar(1.7), roughness: 0.95, map: Sc.barkTex() });
+    const bark = new THREE.MeshStandardMaterial({ color: new THREE.Color(E.bark).multiplyScalar(1.7), roughness: 0.95, map: Realism.barkMap() });
     const leafA = new THREE.Color(E.leaf[0]), leafB = new THREE.Color(E.leaf[1]);
     const crownM = this.swayMat(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.85, map: this.detail }), 0.006);
     const frondM = this.swayMat(new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, map: leafT, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.8 }), 0.025);
@@ -392,22 +413,22 @@ export class World {
     const w = this.wx, t = this.wxT, k = Math.min(1, dt * 0.35), B = this.base, E = this.env; if (!B) return;
     for (const key in t) w[key] += (t[key] - w[key]) * k;
     const gray = new THREE.Color(E.night ? 0x2a3242 : E.snow ? 0x56687e : 0x7d8790), dark = w.dark;
-    this.scene.fog.far = Math.max(45, E.fogFar * w.fogK); this.scene.fog.near = Math.min(E.fogNear, this.scene.fog.far * 0.12 + 4);
+    this.scene.fog.far = Math.max(45, this.dressing.far * w.fogK); this.scene.fog.near = Math.min(this.dressing.near, this.scene.fog.far * 0.12 + 4);
     this.scene.fog.color.copy(B.fog).lerp(gray, dark * 0.75); this.scene.background.copy(this.scene.fog.color);
     const u = this.sky.material.uniforms; u.top.value.copy(B.top).lerp(gray, dark * 0.85); u.hor.value.copy(B.hor).lerp(gray, dark * 0.8); u.fogc.value.copy(this.scene.fog.color);
-    u.sunCol.value.set(E.sunCol).multiplyScalar(1 - dark * 0.95);
+    u.sunCol.value.copy(this.sun.color).multiplyScalar(1 - dark * 0.95);
     u.lit.value.copy(B.lit).lerp(gray, dark * 0.85); u.dark.value.copy(B.dark).lerp(gray, dark * 0.9).multiplyScalar(1 - dark * 0.25); u.cover.value = dark * 0.22;
-    { const m = this.mtn.material.uniforms; m.shade.value = 1 - dark * 0.45; m.haze.value = clamp(1 - w.fogK, 0, 1) * 0.9; m.fogc.value.copy(this.scene.fog.color); }
+    { const m = this.mtn.material.uniforms; m.shade.value = 1 - dark * 0.45; m.haze.value = lerp(this.sky.material.uniforms.dust ? 0.23 : 0, 0.95, 1 - w.fogK); m.fogc.value.copy(this.scene.fog.color); }
     { const vis = clamp((w.fogK - 0.3) / 0.7, 0, 1) * (1 - dark);   // moon, stars and northern lights fade behind weather
       if (this.skyObjs) for (const o of this.skyObjs) o.material.opacity = vis;
-      if (this.auroraMat) this.auroraMat.uniforms.vis.value = vis;
-      if (this.beams) this.beams.material.opacity = clamp(1 - dark * 1.5, 0, 1); }
+      if (this.auroraMat) this.auroraMat.uniforms.vis.value = vis; }
     // lightning in storms
     if (w.storm > 0.6 && !E.snow && (this.boltT -= dt) <= 0) { this.boltT = 5 + Math.random() * 7; this.lightning = 1; if (this.onLightning) this.onLightning(); }
     this.lightning = Math.max(0, this.lightning - dt * 3.5);
     const fl = this.lightning > 0.6 || (this.lightning > 0.2 && this.lightning < 0.35) ? this.lightning : 0;
     this.sun.intensity = B.sunI * (1 - dark * 0.85); this.hemi.intensity = B.hemiI * (1 - dark * 0.35) + fl * 4;
-    if (this.terrain) this.terrain.material.roughness = 0.96 - w.rain * 0.4;
+    if (this.terrain) this.terrain.material.roughness = 0.96 - w.rain * (E.snow ? 0.06 : 0.4);
+    Realism.update(this, cam, fl);
     // rain streaks
     this.rain.visible = w.rain > 0.02; this.rain.material.opacity = w.rain * (E.snow ? 0.95 : 0.5); this.rain.material.color.set(E.snow ? 0xffffff : 0xc8d4dc);
     if (this.rain.visible) { this.rain.position.set(cam.position.x, cam.position.y - 6, cam.position.z);
@@ -508,7 +529,6 @@ export class World {
     const tgt = new THREE.Vector3().copy(cam.position).addScaledVector(f, 16);
     this.sun.target.position.copy(tgt); this.sun.position.copy(tgt).addScaledVector(this.sunDir, 80);
     this.updWeather(dt, cam);
-    if (this.vegMeshes) { const far = this.scene.fog.far + 25; for (const m of this.vegMeshes) { const bs = m.boundingSphere; m.visible = bs.center.distanceTo(cam.position) - bs.radius < far; } }
     if (this.water) { this.waterMat.normalMap.offset.y -= dt * 0.03; this.waterMat.normalMap.offset.x += dt * 0.004; }
     if (this.volcano) { this.volcano.position.x = cam.position.x - 60; this.volcano.position.z = cam.position.z - 600;
       for (const s of this.smoke) { const u = (s.userData.u + this.time * 0.02) % 1; s.position.set(u * 120 + Math.sin(u * 9) * 8, 175 + u * 260, 0); const k = 40 + u * 160; s.scale.set(k, k, 1); s.material.opacity = 0.75 * (1 - u); } }

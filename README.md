@@ -41,6 +41,8 @@ An original dinosaur ride game in the arcade light-gun style, now in real 3D. Ri
 | `index.html` | Menus, styles, loading screen, import map |
 | `js/game.js` | Game flow, jeep ride and camera, dinosaur AI, ray-cast hits, HUD, Field Guide, grown-ups menu |
 | `js/world.js` | Spline track (curves + hills), terrain, sky dome, fog, sun + shadows, instanced jungle, river, volcano |
+| `js/scenery.js` | Clouds, distant mountains, plants and course landmarks |
+| `js/realism.js` | Course lighting, trail and puddles, undergrowth, ridgelines and weather effects |
 | `js/dinos.js` | 3D dinosaurs: built-in rigs (walk/run/bite/roar/fall animations) + loader for CC0 glTF models |
 | `js/rifle.js` | First-person dart rifle (recoil, muzzle flash) and the jeep hood |
 | `js/fx.js` | Blood, dust, blood pools, sleepy Z's |
@@ -68,3 +70,4 @@ Bump `VERSION` in `sw.js` and `js/game.js`, then run `deploy.sh` (only with Sato
 - **v3.21:** iPhone support (landscape). Every screen, button and score panel is resized for short screens, panels stay clear of the notch, the view is tightened so dinosaurs stay big enough to tap, and graphics are lightened on phones.
 - **v3.22:** new scenery on every course. Painted clouds and three mountain ranges, a jeep trail with ruts and pebbles, flowers, fallen logs, leafy trees with blossom and vines, big-leaf plants, sunbeams. Each of four courses gets a signature sight: waterfalls in River Gorge, lava in Volcano Ridge, moon, stars and glowing mushrooms in Moonlight Jungle, northern lights and ice spires in Frozen Peaks (now a blue-hour course). Slow devices drop sunbeams and update shadows less often.
 - **v3.23:** patterned dinosaur skins, brighter eyes, new course lighting, dart trails and a sleepy cannon burst. Each dinosaur has its own call, with new jungle sounds, footsteps, weapon sounds and music.
+- **v3.24:** new lighting and skies, textured trails with puddles, richer plants and layered scenery on all nine courses.
