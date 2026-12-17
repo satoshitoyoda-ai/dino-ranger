@@ -1,5 +1,5 @@
 // 3D dinosaurs. Two sources:
-//  1) Procedural rigs built in code (smooth swept bodies, jointed legs, hinged jaws, painted skin + bump).
+//  1) Procedural rigs built in code (smooth swept bodies, jointed legs, hinged jaws, painted scales).
 //  2) Optional CC0 Quaternius glTF models listed in models/models.json (skinned, with their own clips).
 // Both expose the same Dino API: pos, heading, speed, setAnim(), update(dt), hit meshes tagged head/body.
 import * as THREE from 'three';
@@ -7,7 +7,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { clamp, lerp, rng, fbm, vnoise, canvasTex } from './util.js';
+import { clamp, lerp, rng, canvasTex } from './util.js';
 
 /* ---------------- species ---------------- */
 export const SPECIES = {
@@ -56,11 +56,19 @@ SPECIES.trike.morphs = [null, [0x5b6f8a, 0.3], [0x9a7a3a, 0.3]];
 SPECIES.stego.morphs = [null, [0x8a5a2a, 0.3], [0x4a7a6a, 0.3]];
 
 /* ---------------- visibility: rim light, lighter fog, lifted shadows ---------------- */
-export const DINO_LOOK = { rim: { value: 0.4 }, rimColor: { value: new THREE.Color(0xfff0d6) }, fog: { value: 0.6 }, lift: { value: 0.07 } };
+export const DINO_LOOK = { lite: false, rim: { value: 0.4 }, rimColor: { value: new THREE.Color(0xfff0d6) }, fog: { value: 0.6 }, lift: { value: 0.07 } };
 const tintCache = new Map();
 function tinted(m, tint, k) { // shared per material + colour, so morphs add no extra materials per spawn
   const key = m.uuid + '|' + tint + '|' + k; let c = tintCache.get(key);
-  if (!c) { c = m.clone(); c.userData.dinoLook = false; if (c.color) c.color.lerp(new THREE.Color(tint), k); tintCache.set(key, c); }
+  if (!c) {
+    c = m.clone(); c.userData.dinoLook = false;
+    if (m.userData.skinBase) {
+      // A tinted map needs a relative multiplier to keep the original morph strength.
+      const base = new THREE.Color(m.userData.skinBase), target = base.clone().lerp(new THREE.Color(tint), k);
+      c.color.setRGB(target.r / base.r, target.g / base.g, target.b / base.b);
+    } else if (c.color) c.color.lerp(new THREE.Color(tint), k);
+    tintCache.set(key, c);
+  }
   return c;
 }
 const crestCache = new Map();
@@ -70,8 +78,9 @@ function dinoLook(m) {
   m.onBeforeCompile = sh => {
     sh.uniforms.uRim = DINO_LOOK.rim; sh.uniforms.uRimCol = DINO_LOOK.rimColor; sh.uniforms.uFogK = DINO_LOOK.fog; sh.uniforms.uLift = DINO_LOOK.lift;
     sh.fragmentShader = 'uniform float uRim; uniform vec3 uRimCol; uniform float uFogK; uniform float uLift;' + String.fromCharCode(10) + sh.fragmentShader
-      .replace('#include <opaque_fragment>', `float rimF = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.8);
-        outgoingLight += uRimCol * rimF * uRim + diffuseColor.rgb * uLift;
+      .replace('#include <opaque_fragment>', `float edge = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+        float rimF = edge * edge * edge * edge;
+        outgoingLight += uRimCol * rimF * uRim * (0.65 + 0.35 * normal.y) + diffuseColor.rgb * uLift;
         #include <opaque_fragment>`)
       .replace('#include <fog_fragment>', `#ifdef USE_FOG
         float fogF = smoothstep( fogNear, fogFar, vFogDepth ) * uFogK;
@@ -83,44 +92,77 @@ function dinoLook(m) {
 }
 
 /* ---------------- skin textures ---------------- */
+// A small shared tile gives the scales a shaded lip without per-pixel lighting work.
+let scaleTile;
+function scales(g, w, h) {
+  if (!scaleTile) {
+    const c = scaleTile = document.createElement('canvas'); c.width = c.height = 64;
+    const ctx = c.getContext('2d'), r = rng(194);
+    for (let j = -1; j <= 8; j++) for (let i = -1; i <= 8; i++) {
+      const x = i * 8 + (j & 1) * 4, y = j * 8;
+      ctx.fillStyle = 'rgba(36,19,9,0.22)'; ctx.beginPath(); ctx.ellipse(x, y + 1, 3.9, 3.8, 0, 0, 6.29); ctx.fill();
+      ctx.fillStyle = 'rgba(255,244,194,' + (0.07 + r() * 0.14) + ')';
+      ctx.beginPath(); ctx.ellipse(x, y, 3.5, 3.1, 0, 0, 6.29); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,223,0.18)'; ctx.fillRect(x - 1, y - 2.5, 2, 1);
+    }
+  }
+  g.fillStyle = g.createPattern(scaleTile, 'repeat'); g.fillRect(0, 0, w, h);
+}
+// Phones and slow devices paint at half resolution. Reuse maps already on the GPU.
+function hideMap(w, h, draw, repeat = false) {
+  const k = DINO_LOOK.lite ? 0.5 : 1;
+  const map = canvasTex(w * k, h * k, g => { g.scale(k, k); draw(g, w, h); }, { repeat });
+  map.anisotropy = DINO_LOOK.lite ? 1 : 2;
+  return map;
+}
 const texCache = {};
 function skinTex(key, pal, opts = {}) {
   if (texCache[key]) return texCache[key];
-  const W = 256, H = 512, r = rng(key.length * 97 + 13);
-  const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-  const dk = hex(pal.dark), bs = hex(pal.base), bl = hex(pal.belly), st = hex(pal.stripe || pal.dark);
-  const map = canvasTex(W, H, (g) => {
-    const img = g.createImageData(W, H);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const u = x / W, v = y / H, d = Math.sin(u * Math.PI * 2);           // d=1 dorsal, -1 belly
-      const kB = Math.min(1, Math.max(0, (d + 0.45) / 0.6)), kD = Math.min(1, Math.max(0, (d - 0.2) / 0.7));
-      let c = [0, 1, 2].map(i => bl[i] + (bs[i] - bl[i]) * kB); c = c.map((q, i) => q + (dk[i] - q) * kD * 0.85);
-      // stripes across the back
-      const band = Math.sin(v * (opts.stripes || 34) + fbm(u * 6, v * 9, 2) * 4);
-      if (band > 0.45 && d > -0.15) { const s = Math.min(1, (band - 0.45) * 3) * 0.55 * Math.min(1, (d + 0.15) * 2); c = c.map((q, i) => q + (st[i] - q) * s); }
-      // scales: cellular-ish dark creases + speckle
-      const cx = x / 5, cy = y / 5, cell = vnoise(cx * 1.0, cy * 1.0), crease = Math.abs(Math.sin(cx * 1.9 + cell * 3) * Math.sin(cy * 1.7 - cell * 3));
-      const shadeK = 0.82 + crease * 0.22 + (r() - 0.5) * 0.06 + (fbm(u * 10, v * 20, 3) - 0.5) * 0.25;
-      const i = (y * W + x) * 4; img.data[i] = c[0] * shadeK; img.data[i + 1] = c[1] * shadeK; img.data[i + 2] = c[2] * shadeK; img.data[i + 3] = 255;
+  const seed = [...key].reduce((n, ch) => n * 31 + ch.charCodeAt(0) | 0, 7), r = rng(seed);
+  const map = hideMap(256, 512, (g, w, h) => {
+    // A tube wraps at the flank. The back is at one quarter turn.
+    const grad = g.createLinearGradient(0, 0, w, 0);
+    for (const [u, col] of [[0, pal.base], [0.25, pal.dark], [0.5, pal.base], [0.62, pal.belly], [0.88, pal.belly], [1, pal.base]]) grad.addColorStop(u, col);
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    const count = opts.stripes ? Math.round(opts.stripes / 6) : 5 + Math.abs(seed % 4);
+    for (let i = 0; i < count; i++) {
+      const y = (i + 0.5) * h / count, width = h / count * (0.18 + r() * 0.19);
+      g.fillStyle = pal.stripe; g.globalAlpha = 0.84;
+      for (const x of [0, w]) {
+        g.beginPath(); g.moveTo(x - 18, y + 13); g.quadraticCurveTo(x + 70, y - 2 * width, x + 146, y + 12);
+        g.quadraticCurveTo(x + 72, y + width, x - 18, y + 13); g.fill();
+      }
+      for (const x of [0, 128, 256]) for (let j = 0; j < 4; j++) {
+        const px = x + (x === 128 ? -1 : 1) * (4 + r() * 30), py = y + r() * h / count - 14;
+        const rad = 2 + r() * (/anky|pachy|carno/.test(key) ? 8 : 4);
+        g.fillStyle = pal.stripe; g.beginPath(); g.arc(px, py, rad, 0, 6.29); g.fill();
+        g.fillStyle = pal.belly; g.beginPath(); g.arc(px, py, rad * 0.53, 0, 6.29); g.fill();
+      }
     }
-    g.putImageData(img, 0, 0);
-  }, { repeat: true });
-  const bump = canvasTex(256, 256, (g, w, h) => {
-    const img = g.createImageData(w, h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const cx = x / 6, cy = y / 6, cell = vnoise(cx, cy); const v = 120 + Math.abs(Math.sin(cx * 2.1 + cell * 4) * Math.sin(cy * 1.8 - cell * 4)) * 110 + vnoise(x / 2, y / 2) * 25; const i = (y * w + x) * 4; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
-    g.putImageData(img, 0, 0);
-  }, { repeat: true, linear: true });
-  bump.repeat.set(3, 6);
-  return (texCache[key] = { map, bump });
+    g.globalAlpha = 1; scales(g, w, h);
+  }, true);
+  return (texCache[key] = { map });
 }
-function skinMat(key, pal, opts) { const t = skinTex(key, pal, opts); return new THREE.MeshStandardMaterial({ map: t.map, bumpMap: t.bump, bumpScale: 2.2, roughness: 0.72, metalness: 0, envMapIntensity: 0.8 }); }
+const skinMats = new Map();
+function skinMat(key, pal) {
+  if (!skinMats.has(key)) skinMats.set(key, new THREE.MeshStandardMaterial({ map: skinTex(key, pal).map, roughness: 0.66, envMapIntensity: 0.8 }));
+  return skinMats.get(key);
+}
 const MAT = {};
 function shared() {
   if (MAT.tooth) return MAT;
   MAT.tooth = new THREE.MeshStandardMaterial({ color: 0xeee6cc, roughness: 0.4 });
   MAT.claw = new THREE.MeshStandardMaterial({ color: 0x2a2620, roughness: 0.5 });
   MAT.mouth = new THREE.MeshStandardMaterial({ color: 0x6a1c1c, roughness: 0.6 });
-  MAT.eye = new THREE.MeshStandardMaterial({ color: 0xd9a032, roughness: 0.15, metalness: 0.1, emissive: 0x2a1800 });
+  // Side-facing irises and catchlights on the existing spheres. No new hit surfaces.
+  const iris = hideMap(128, 64, g => {
+    g.fillStyle = '#edac39'; g.fillRect(0, 0, 128, 64);
+    for (const x of [0, 64, 128]) {
+      g.fillStyle = '#161420'; g.beginPath(); g.arc(x, 32, 13, 0, 6.29); g.fill();
+      g.fillStyle = '#fffbea'; g.beginPath(); g.arc(x + 5, 26, 4.5, 0, 6.29); g.fill();
+    }
+  }, true);
+  MAT.eye = new THREE.MeshStandardMaterial({ map: iris, roughness: 0.18, emissive: 0x100900 });
   MAT.pupil = new THREE.MeshStandardMaterial({ color: 0x080808, roughness: 0.05 });
   MAT.horn = new THREE.MeshStandardMaterial({ color: 0xe0d6b8, roughness: 0.55 });
   return MAT;
@@ -155,7 +197,18 @@ function eye(parent, x, y, z, r) { const m = shared(); const e = mesh(new THREE.
 // a membrane between points (sails, wings)
 function membrane(outline, mat, parent, part) {
   const shape = new THREE.Shape(); outline.forEach((p, i) => i ? shape.lineTo(p[0], p[1]) : shape.moveTo(p[0], p[1]));
-  const g = new THREE.ShapeGeometry(shape, 8); const o = mesh(g, mat, parent, part); return o;
+  const g = new THREE.ShapeGeometry(shape, 8);
+  if (mat.map) {
+    // ShapeGeometry uses metres as UVs. Fit a single pattern to each fan.
+    g.computeBoundingBox();
+    const box = g.boundingBox, uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      const u = (uv.getX(i) - box.min.x) / (box.max.x - box.min.x);
+      const v = (uv.getY(i) - box.min.y) / (box.max.y - box.min.y);
+      uv.setXY(i, 0.25 + 0.45 * (1 - v), box.max.x === 0 ? 1 - u : u);
+    }
+  }
+  const o = mesh(g, mat, parent, part); return o;
 }
 
 /* ---------------- procedural rigs ---------------- */
@@ -164,7 +217,7 @@ function buildHead(D, hp, sp, skin, h) {
   const head = { pivot: hp };
   if (type === 'trike') {
     mesh(tube([[0, 0.1 * h, -0.25 * h, 0.34 * h, 0.3 * h], [0, 0.05 * h, 0.15 * h, 0.4 * h, 0.34 * h], [0, -0.05 * h, 0.6 * h, 0.28 * h, 0.22 * h], [0, -0.2 * h, 0.95 * h, 0.12 * h, 0.1 * h], [0, -0.3 * h, 1.05 * h, 0.03 * h, 0.03 * h]]), skin, hp, 'head');
-    const fm = new THREE.MeshStandardMaterial({ map: skinTex('frill', { dark: sp.pal[0].frill, base: sp.pal[0].frill2, belly: sp.pal[0].frill2, stripe: sp.pal[0].frill }).map, bumpMap: skinTex('frill', sp.pal[0]).bump, bumpScale: 2, roughness: 0.7, side: THREE.DoubleSide });
+    const fm = new THREE.MeshStandardMaterial({ map: skinTex('frill', { dark: sp.pal[0].frill, base: sp.pal[0].frill2, belly: sp.pal[0].frill2, stripe: sp.pal[0].frill }).map, roughness: 0.7, side: THREE.DoubleSide });
     const fg = pivot(hp, 0, 0.42 * h, -0.28 * h); fg.rotation.x = -0.55;
     const fr = mesh(new THREE.SphereGeometry(0.8 * h, 24, 12), fm, fg, 'head'); fr.scale.set(1.15, 1.0, 0.16);
     for (let i = 0; i < 13; i++) { const a = -0.15 * Math.PI + i / 12 * 1.3 * Math.PI; const bmp = mesh(new THREE.SphereGeometry(0.07 * h, 8, 6), m.horn, fg, 'head'); bmp.position.set(Math.cos(a) * 0.9 * h, Math.sin(a) * 0.79 * h, 0); bmp.scale.set(1, 1, 0.7); bmp.castShadow = false; }
@@ -335,7 +388,7 @@ export async function loadPack(onProgress) {
   await Promise.all(keys.map(async k => {
     try {
       const url = 'models/' + list[k].file;
-      if (/\.fbx$/i.test(url)) { const g = await fbx.loadAsync(url); smoothAll(g); PACK[k] = { scene: g, clips: g.animations, cfg: list[k] }; }
+      if (/\.fbx$/i.test(url)) { const g = await fbx.loadAsync(url); smoothAll(g); packUV(g, k); PACK[k] = { scene: g, clips: g.animations, cfg: list[k] }; }
       else { const g = await loader.loadAsync(url); PACK[k] = { scene: g.scene, clips: g.animations, cfg: list[k] }; }
     }
     catch (e) { console.warn('model load failed', k, e); }
@@ -343,14 +396,71 @@ export async function loadPack(onProgress) {
   }));
   return PACK;
 }
-// FBX/GLB flat-colour materials -> PBR with a little scale bump so they sit in the lit scene
+// The FBX meshes have no UVs and use different local axes. Project both flanks
+// in the rest pose, once, so markings stay attached through every animation.
+const hides = {
+  // body, back, belly, eye (noseward, height, radius in texels), bands
+  raptor: ['#bd7940', '#67391e', '#ffdea1', [0.914, 0.938, 6], 13],
+  trike:  ['#887baa', '#493c69', '#e7cca1', [0.872, 0.698, 6], 8],
+  stego:  ['#a07b46', '#51432a', '#f6d394', [0.943, 0.393, 4], 10],
+  rex:    ['#719450', '#30472b', '#e7d79e', [0.885, 0.923, 6], 11],
+  apato:  ['#678a71', '#304d45', '#e1ce97', [0.954, 0.959, 3.3], 16],
+};
+function packUV(root, key) {
+  if (!hides[key]) return;
+  root.updateMatrixWorld(true);
+  root.traverse(o => {
+    if (!o.isMesh || o.geometry.attributes.uv) return;
+    const g = o.geometry, p = g.attributes.position, v = new THREE.Vector3(), box = new THREE.Box3();
+    for (let i = 0; i < p.count; i++) box.expandByPoint(v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld));
+    const uv = new THREE.BufferAttribute(new Float32Array(p.count * 2), 2);
+    for (let i = 0; i < p.count; i++) {
+      box.getParameter(v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld), v);
+      uv.setXY(i, v.z, v.y);
+    }
+    g.setAttribute('uv', uv);
+  });
+}
+function packSkin(key) {
+  const [body, back, belly, eye, bands] = hides[key], r = rng(213 * bands);
+  return hideMap(512, key === 'apato' ? 128 : 256, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, back); grad.addColorStop(0.46, body); grad.addColorStop(1, back);
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    // Tapered bars break up the spine. The flanks catch a line of pale scales.
+    for (let j = 0; j < bands; j++) {
+      const u = j / bands, x = w * u, y = h * (0.38 + r() * 0.25), b = w / bands;
+      g.fillStyle = back; g.globalAlpha = 0.76;
+      g.beginPath(); g.moveTo(x - b * 0.33, 0); g.quadraticCurveTo(x - b * 0.5, y * 0.48, x + b * 0.18, y);
+      g.quadraticCurveTo(x + b * 0.07, y * 0.54, x + b * 0.34, 0); g.fill();
+      for (let i = 0; i < 6; i++) {
+        const rad = (0.04 + r() * 0.075) * b, cx = x + r() * b, cy = y + (r() - 0.5) * h * 0.32;
+        g.fillStyle = back; g.beginPath(); g.arc(cx, cy, rad * 1.4, 0, 6.29); g.fill();
+        g.fillStyle = belly; g.beginPath(); g.arc(cx, cy, rad * 0.85, 0, 6.29); g.fill();
+      }
+    }
+    g.globalAlpha = 1; scales(g, w, h);
+    // Paint the eye directly on both sides of the skull, without extra hit meshes.
+    const [u, v, radius] = eye;
+    g.translate(w * u, h * (1 - v)); g.scale(radius, radius);
+    for (const [x, y, size, col] of [[0, 0, 1.18, '#352619'], [0, 0, 0.94, '#ffd269'], [0.12, 0, 0.7, '#171724'], [0.33, -0.32, 0.31, '#ffffff']]) {
+      g.fillStyle = col; g.beginPath(); g.arc(x, y, size, 0, 6.29); g.fill();
+    }
+  });
+}
 const pbrCache = new Map();
-function pbr(m) {
-  const key = m.color ? m.color.getHex() + (m.map ? m.map.uuid : '') : m.uuid; if (pbrCache.has(key)) return pbrCache.get(key);
-  const c = m.color ? m.color.clone().convertLinearToSRGB().multiplyScalar(1.15) : new THREE.Color(0x888888);
-  const n = new THREE.MeshStandardMaterial({ color: c, map: m.map || null, roughness: 0.78, metalness: 0, envMapIntensity: 0.8, flatShading: false });
-  const b = skinTex('packbump', { dark: '#555555', base: '#888888', belly: '#aaaaaa' }).bump; n.bumpMap = b; n.bumpScale = 1.2;
-  pbrCache.set(key, n); return n;
+function pbr(m, key, slot) {
+  const id = key + '|' + m.uuid;
+  if (pbrCache.has(id)) return pbrCache.get(id);
+  const hide = hides[key] && !m.map && m.isMeshPhongMaterial, under = hide && slot === (key === 'trike' || key === 'stego' ? 1 : 2);
+  const skin = hide && slot === 0;
+  const color = skin ? 0xffffff : under ? hides[key][2] : key === 'stego' && slot === 2 ? 0xc06c32 :
+    key === 'trike' && slot === 2 ? 0xe4cda3 : m.color ? m.color.clone().convertLinearToSRGB() : 0x888888;
+  // One painted map replaces three bump samples. Leave teeth, claws and horns smooth.
+  const n = new THREE.MeshStandardMaterial({ color, map: skin ? packSkin(key) : m.map || null,
+    roughness: skin ? 0.68 : 0.54, envMapIntensity: 0.72 });
+  if (skin) n.userData.skinBase = hides[key][0];
+  pbrCache.set(id, n); return n;
 }
 // low-poly packs ship flat (faceted) normals: weld vertices and recompute smooth normals once per model
 function smoothAll(root) {
@@ -390,19 +500,19 @@ export class Dino {
     this.root.traverse(o => { if (o.isMesh && o !== this.blob) { if (Array.isArray(o.material)) o.material.forEach(dinoLook); else if (o.material && o.material.isMeshStandardMaterial) dinoLook(o.material); } });
     this.hitMeshes = []; this.root.traverse(o => { if (o.isMesh) { o.userData.dino = this; if (!o.userData.part) o.userData.part = 'body'; this.hitMeshes.push(o); } });
     // soft contact shadow so the animal looks planted even in shade
-    if (sp.type !== 'flyer') { const b = new THREE.Mesh(BLOB_G, blobMat()); b.scale.set(this.dims.halfW * 3.2 + 0.4, this.dims.len * 0.62, 1); b.position.y = 0.05; b.renderOrder = 1; b.raycast = () => {}; b.castShadow = false; this.root.add(b); this.blob = b; }
+    if (sp.type !== 'flyer') { const b = new THREE.Mesh(BLOB_G, blobMat()); b.scale.set(this.dims.halfW * 3.4 + 0.4, 1, this.dims.len * 0.66); b.position.y = 0.05; b.renderOrder = 1; b.raycast = () => {}; b.castShadow = false; this.root.add(b); this.blob = b; }
     this.mass = Math.max(0.4, this.dims.len * this.size / 3);   // ~1 raptor, 2-4 big plant-eaters, 4+ giants
     this.footPh = 0; this.dip = 0;
   }
   procedural(variant) {
     const sp = this.sp, pal = sp.pal[variant % sp.pal.length], base = sp.base || this.kind;
-    const skin = skinMat(base + variant, pal);
+    const skin = skinMat(base + (variant % sp.pal.length), pal);
     if (sp.type === 'thero') buildThero(this, sp, skin); else if (sp.type === 'quad') buildQuad(this, sp, skin); else buildFlyer(this, sp, skin);
   }
   fromPack(pack) {
     const sp = this.sp, cfg = pack.cfg || {};
-    const obj = SkeletonUtils.clone(pack.scene);
-    obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; if (o.material) o.material = Array.isArray(o.material) ? o.material.map(pbr) : pbr(o.material); } });
+    const obj = SkeletonUtils.clone(pack.scene), material = (m, i) => pbr(m, sp.base || this.kind, i);
+    obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; if (o.material) o.material = Array.isArray(o.material) ? o.material.map(material) : material(o.material, 0); } });
     const box = new THREE.Box3().setFromObject(obj), size = box.getSize(new THREE.Vector3());
     const target = cfg.length || ({ raptor: 2.6, trike: 7, stego: 7, rex: 11, apato: 22, spino: 13 })[sp.base || this.kind] || 4;
     const len = Math.max(size.x, size.z), k = target / len;

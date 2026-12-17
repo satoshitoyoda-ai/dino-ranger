@@ -1,7 +1,7 @@
 // First-person dart rifle (bottom centre) with recoil + muzzle flash, gloves, and the jeep hood.
 // Everything here is parented to the camera.
 import * as THREE from 'three';
-import { canvasTex, radialTex, rng, clamp } from './util.js';
+import { canvasTex, rng, clamp } from './util.js';
 
 function woodTex() {
   return canvasTex(256, 256, (g, w, h) => {
@@ -56,7 +56,7 @@ export class Cockpit {
     add(new THREE.CircleGeometry(0.024, 16), lens, 0, 0.09, -0.281);
     for (const z of [-0.06, -0.18]) add(new THREE.BoxGeometry(0.02, 0.04, 0.02), metal, 0, 0.06, z);
     add(new THREE.BoxGeometry(0.03, 0.09, 0.04), metal, 0, -0.06, -0.02, 0.25);                             // grip
-    this.led = add(new THREE.SphereGeometry(0.008, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff3b2f }), 0.033, 0.03, -0.04);
+    this.led = add(new THREE.SphereGeometry(0.008, 8, 6), new THREE.MeshBasicMaterial({ color: 0x52edb4 }), 0.033, 0.03, -0.04);
     // compact rapid-fire dart gun
     grp('rapid');
     add(new THREE.BoxGeometry(0.07, 0.09, 0.34), metal, 0, 0.015, -0.12);
@@ -65,7 +65,7 @@ export class Cockpit {
     add(new THREE.BoxGeometry(0.036, 0.17, 0.055), orange, 0, -0.1, -0.16, -0.15);
     add(new THREE.BoxGeometry(0.03, 0.09, 0.035), metal, 0, -0.07, -0.36, 0.2);
     add(new THREE.BoxGeometry(0.04, 0.035, 0.07), metal, 0, 0.08, -0.12);
-    add(new THREE.CircleGeometry(0.014, 12), new THREE.MeshBasicMaterial({ color: 0xff4030 }), 0, 0.08, -0.156);
+    add(new THREE.CircleGeometry(0.014, 12), new THREE.MeshBasicMaterial({ color: 0x5defff }), 0, 0.08, -0.156);
     for (const x of [-0.025, 0.025]) add(new THREE.CylinderGeometry(0.007, 0.007, 0.3, 6), metalL, x, -0.02, 0.15, Math.PI / 2 - 0.15);
     // double-barrel spread gun
     grp('spread');
@@ -101,8 +101,17 @@ export class Cockpit {
     const s1 = add(new THREE.CylinderGeometry(0.055, 0.07, 0.4, 12), sleeve, 0.12, -0.2, 0.12, 0.9, 0, 0.6);
     const s2 = add(new THREE.CylinderGeometry(0.05, 0.065, 0.45, 12), sleeve, -0.16, -0.2, -0.18, 0.5, 0, -0.9);
     void s1; void s2;
-    // muzzle flash
-    this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTex([[0, 'rgba(255,255,235,1)'], [0.25, 'rgba(255,215,120,0.9)'], [1, 'rgba(255,140,40,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
+    // Bake rays and a warm halo into the existing single flash sprite.
+    const flashMap = canvasTex(128, 128, g => {
+      const halo = g.createRadialGradient(64, 64, 1, 64, 64, 64);
+      for (const [u, c] of [[0, '#fffffa'], [0.2, '#fffac8'], [0.48, '#ffdb7580'], [1, '#ffcc5500']]) halo.addColorStop(u, c);
+      g.fillStyle = halo; g.fillRect(0, 0, 128, 128); g.translate(64, 64);
+      g.fillStyle = '#fffadcb0';
+      for (let i = 0; i < 9; i++) {
+        g.rotate(Math.PI * 2 / 9); g.beginPath(); g.moveTo(4, -5); g.lineTo(i % 2 ? 60 : 41, 0); g.lineTo(4, 5); g.fill();
+      }
+    });
+    this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashMap, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
     this.flash.position.set(0, 0.03, -0.95); this.flash.scale.set(0.25, 0.25, 1); body.add(this.flash);
     this.light = new THREE.PointLight(0xffc070, 0, 6, 2); this.light.position.set(0, 0.05, -1.0); body.add(this.light);
     this.muzzle = new THREE.Object3D(); this.muzzle.position.set(0, 0.03, -0.9); body.add(this.muzzle);
@@ -134,6 +143,8 @@ export class Cockpit {
     for (const n in this.models) this.models[n].visible = n === k;
     const z = { rifle: -0.9, rapid: -0.68, spread: -0.8, cannon: -0.9, mg: -0.98 }[k] || -0.9, y = k === 'cannon' ? 0.05 : 0.03;
     this.muzzle.position.set(0, y, z); this.flash.position.set(0, y, z - 0.05); this.light.position.set(0, y + 0.02, z - 0.1);
+    this.flash.material.color.set(k === 'cannon' ? 0x88ddff : k === 'rapid' ? 0xc2ffed : 0xffedb0);
+    this.light.color.set(k === 'cannon' ? 0xaadfff : 0xffd581);
     this.kickAmt = { rifle: 1, rapid: 0.45, spread: 1.4, cannon: 1.8, mg: 0.6 }[k] || 1; this.flashSize = { rifle: 1, rapid: 0.7, spread: 1.5, cannon: 2.2, mg: 1.3 }[k] || 1;
   }
   knock() { this.knockT = 1; this.knockDir = Math.random() < 0.5 ? -1 : 1; }
@@ -143,8 +154,8 @@ export class Cockpit {
     this.kick = Math.max(0, this.kick - dt * 7); this.spin = Math.max(0, (this.spin || 0) - dt * 1.5); if (this.mgBarrels) this.mgBarrels.rotation.z += dt * 40 * this.spin; this.flashT = Math.max(0, this.flashT - dt);
     const k = this.kick * this.kick;
     const ka = this.kickAmt || 1, sh = this.kick > 0.6 ? (Math.random() - 0.5) * 0.01 * ka : 0; this.gunBody.position.set(sh + kn * 0.12 * (this.knockDir || 1), k * 0.02 * ka - kn * 0.14, k * 0.11 * ka + kn * 0.05); this.gunBody.rotation.set(k * 0.2 * ka - kn * 0.35, sh * 2 + kn * 0.3 * (this.knockDir || 1), this.cant + sh * 3 + kn * 0.6 * (this.knockDir || 1));
-    this.flash.material.opacity = this.flashT > 0 ? 1 : 0; const s = (0.2 + Math.random() * 0.15) * (this.flashSize || 1); this.flash.scale.set(s, s, 1);
-    this.light.intensity = this.flashT > 0 ? 6 : 0;
+    const fade = this.flashT / 0.07; this.flash.material.opacity = Math.min(1, fade * 1.6); const s = (0.2 + Math.random() * 0.15) * (this.flashSize || 1); this.flash.scale.set(s, s, 1);
+    this.light.intensity = 6 * fade;
   }
   muzzleWorld(out) { this.muzzle.updateWorldMatrix(true, false); return out.setFromMatrixPosition(this.muzzle.matrixWorld); }
 }

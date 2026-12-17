@@ -9,56 +9,56 @@ import * as Sc from './scenery.js';
 export const ENV = [
   { // Fern Valley: sunny jungle valley
     seed: 11, len: 420, trees: { n: 3, k: 1.6, near: 0.75, giants: 18 },  curve: [[9, 52, 0.3], [4, 21, 1.4]], hills: [[2.4, 38, 0], [1.1, 16, 2]],
-    skyTop: 0x5f97c8, skyHor: 0xd9e6d6, fog: 0xc9d8c4, fogNear: 22, fogFar: 175, sunDir: [0.5, 0.75, 0.35], sunCol: 0xfff1d6, sunI: 3.0,
-    hemiSky: 0xcfe2ff, hemiGround: 0x4a5a2a, hemiI: 1.15, grass: [0x55702f, 0x7e9a45], dirt: 0x8b6b45, rock: 0x7d7a6e, leaf: [0x2f5a26, 0x4f8034], bark: 0x5a4330, mtn: 0x8fa79c,
+    skyTop: 0x438bc3, skyHor: 0xffefc7, fog: 0xc9d8c4, fogNear: 22, fogFar: 175, sunDir: [0.5, 0.75, 0.35], sunCol: 0xffe3ac, sunI: 3.0,
+    hemiSky: 0xc1e6ff, hemiGround: 0x596537, hemiI: 1.15, grass: [0x55702f, 0x7e9a45], dirt: 0x8b6b45, rock: 0x7d7a6e, leaf: [0x2f5a26, 0x4f8034], bark: 0x5a4330, mtn: 0x8fa79c,
     veg: { broad: 240, palm: 170, fern: 800, grass: 1300, rock: 110, dead: 0 }, motes: 0xfff6c8,
   },
   { // River Gorge: river on the left, cliffs on the right
     seed: 23, len: 430, trees: { n: 3, k: 1.6, near: 0.75, giants: 18 },  curve: [[7, 60, 0.5], [3, 26, 2.0]], hills: [[0.9, 34, 1]], river: true, waterY: -1.5,
-    skyTop: 0x4f8fc4, skyHor: 0xdfe9e8, fog: 0xc8d8dc, fogNear: 25, fogFar: 195, sunDir: [-0.45, 0.7, 0.2], sunCol: 0xfff3dc, sunI: 3.0,
-    hemiSky: 0xcfe6ff, hemiGround: 0x52603a, hemiI: 1.1, grass: [0x5a7231, 0x86a050], dirt: 0x94754e, rock: 0x9a8a72, leaf: [0x35602e, 0x52813a], bark: 0x5a4330, mtn: 0x8b9ea6,
+    skyTop: 0x357fba, skyHor: 0xcaf4f1, fog: 0xc8d8dc, fogNear: 25, fogFar: 195, sunDir: [-0.45, 0.7, 0.2], sunCol: 0xfff0c8, sunI: 3.0,
+    hemiSky: 0xb7e5ff, hemiGround: 0x456455, hemiI: 1.1, grass: [0x5a7231, 0x86a050], dirt: 0x94754e, rock: 0x9a8a72, leaf: [0x35602e, 0x52813a], bark: 0x5a4330, mtn: 0x8b9ea6,
     veg: { broad: 150, palm: 170, fern: 600, grass: 1100, rock: 220, dead: 0 }, motes: 0xffffff,
   },
   { // Volcano Ridge: dusk, ash, smoking volcano ahead
     seed: 37, len: 440, trees: { n: 3, k: 1.6, near: 0.75, giants: 18 },  curve: [[10, 48, 2.0], [5, 20, 0.4]], hills: [[3.2, 44, 0.5], [1.3, 18, 1]], volcano: true,
-    skyTop: 0x3c3458, skyHor: 0xf09a5c, fog: 0xc98a68, fogNear: 14, fogFar: 150, sunDir: [-0.6, 0.22, -0.75], sunCol: 0xffb070, sunI: 2.4,
-    hemiSky: 0xffc39a, hemiGround: 0x4a4030, hemiI: 1.35, grass: [0x4a5c28, 0x6e7c3e], dirt: 0x7a5e42, rock: 0x5e5654, leaf: [0x2e4a26, 0x45683a], bark: 0x3e3226, mtn: 0x6e5a66,
+    skyTop: 0x493264, skyHor: 0xffa560, fog: 0xc98a68, fogNear: 14, fogFar: 150, sunDir: [-0.6, 0.22, -0.75], sunCol: 0xffb066, sunI: 2.4,
+    hemiSky: 0xe1c7ff, hemiGround: 0x743f2e, hemiI: 1.35, grass: [0x4a5c28, 0x6e7c3e], dirt: 0x7a5e42, rock: 0x5e5654, leaf: [0x2e4a26, 0x45683a], bark: 0x3e3226, mtn: 0x6e5a66,
     veg: { broad: 90, palm: 110, fern: 450, grass: 900, rock: 200, dead: 110 }, motes: 0xff9a50,
   },
   { // Misty Marsh: raised causeway through swamp water on both sides
     seed: 51, len: 430, trees: { n: 3, k: 1.6, near: 0.75, giants: 18 },  curve: [[8, 56, 1.1], [3, 23, 0.2]], hills: [[0.5, 40, 0]], swamp: true, waterY: -1.1,
-    skyTop: 0x6f8f98, skyHor: 0xcfd8cc, fog: 0xb7c4b4, fogNear: 12, fogFar: 120, sunDir: [0.3, 0.6, 0.5], sunCol: 0xfff0d0, sunI: 2.5,
-    hemiSky: 0xd8e4dc, hemiGround: 0x3e4a2c, hemiI: 1.25, grass: [0x4a5f2c, 0x6d8040], dirt: 0x6e5a3c, rock: 0x6e6a5c, leaf: [0x30502a, 0x4e7036], bark: 0x4a3a2a, mtn: 0x8a9a92,
+    skyTop: 0x547f90, skyHor: 0xdcedc9, fog: 0xb7c4b4, fogNear: 12, fogFar: 120, sunDir: [0.3, 0.6, 0.5], sunCol: 0xffe6a6, sunI: 2.5,
+    hemiSky: 0xbce3ec, hemiGround: 0x465c38, hemiI: 1.25, grass: [0x4a5f2c, 0x6d8040], dirt: 0x6e5a3c, rock: 0x6e6a5c, leaf: [0x30502a, 0x4e7036], bark: 0x4a3a2a, mtn: 0x8a9a92,
     veg: { broad: 70, palm: 160, fern: 700, grass: 1200, rock: 120, dead: 70 }, motes: 0xfffbd0,
   },
   { // Red Canyon: dry badlands between tall red cliffs
     seed: 63, len: 430, curve: [[11, 50, 0.8], [4, 19, 2.2]], hills: [[2.0, 42, 0.3], [0.9, 15, 1]], canyon: true,
-    skyTop: 0x4d86c9, skyHor: 0xf2dcc0, fog: 0xe6c9a6, fogNear: 30, fogFar: 230, sunDir: [0.35, 0.85, -0.2], sunCol: 0xfff0d8, sunI: 3.2,
-    hemiSky: 0xf4e2c8, hemiGround: 0x7a4a2a, hemiI: 1.1, grass: [0x8a7a42, 0xb09a58], dirt: 0xb0744a, rock: 0xa4583a, leaf: [0x5a6a30, 0x7a8a40], bark: 0x5a4632, mtn: 0xb98a6a,
+    skyTop: 0x386fb8, skyHor: 0xffe2ad, fog: 0xe6c9a6, fogNear: 30, fogFar: 230, sunDir: [0.35, 0.85, -0.2], sunCol: 0xffdb9e, sunI: 3.2,
+    hemiSky: 0xc5e3ff, hemiGround: 0x965632, hemiI: 1.1, grass: [0x8a7a42, 0xb09a58], dirt: 0xb0744a, rock: 0xa4583a, leaf: [0x5a6a30, 0x7a8a40], bark: 0x5a4632, mtn: 0xb98a6a,
     veg: { broad: 0, palm: 25, fern: 0, grass: 420, rock: 340, dead: 70 }, motes: 0xffe2b0,
   },
   { // Sunset Plains: open golden grassland, giant herds, low sun
     seed: 77, len: 440, curve: [[9, 70, 0.1], [4, 27, 1.7]], hills: [[2.6, 60, 0.9], [1.0, 22, 0.2]], plains: true,
-    skyTop: 0x5a6fa8, skyHor: 0xf6c27a, fog: 0xe8c08c, fogNear: 30, fogFar: 240, sunDir: [-0.5, 0.25, -0.8], sunCol: 0xffc480, sunI: 2.8,
-    hemiSky: 0xffd6a8, hemiGround: 0x5a5030, hemiI: 1.25, grass: [0x8a8a3a, 0xb8a850], dirt: 0x8e6a42, rock: 0x857a68, leaf: [0x4a6028, 0x6a8034], bark: 0x5a4330, mtn: 0x9a8090,
+    skyTop: 0x625895, skyHor: 0xffc475, fog: 0xe8c08c, fogNear: 30, fogFar: 240, sunDir: [-0.5, 0.25, -0.8], sunCol: 0xffb45f, sunI: 2.8,
+    hemiSky: 0xe1ccf3, hemiGround: 0x935729, hemiI: 1.25, grass: [0x8a8a3a, 0xb8a850], dirt: 0x8e6a42, rock: 0x857a68, leaf: [0x4a6028, 0x6a8034], bark: 0x5a4330, mtn: 0x9a8090,
     veg: { broad: 55, palm: 35, fern: 120, grass: 1900, rock: 70, dead: 10 }, motes: 0xffe8b0,
   },
   { // Moonlight Jungle: night ride, moonlight and fireflies
     seed: 89, len: 430, trees: { n: 3, k: 1.6, near: 0.75, giants: 18 }, curve: [[9, 54, 1.6], [4, 22, 0.6]], hills: [[2.0, 40, 1.2], [1.0, 17, 0.4]], night: true,
-    skyTop: 0x16285a, skyHor: 0x5a74a8, fog: 0x415a86, fogNear: 18, fogFar: 150, sunDir: [0.35, 0.8, -0.35], sunCol: 0xc4d4ff, sunI: 2.8,
-    hemiSky: 0xa8bce8, hemiGround: 0x3a4a34, hemiI: 1.9, grass: [0x40603a, 0x5e7e4a], dirt: 0x7a6650, rock: 0x5c5e66, leaf: [0x1f3c26, 0x325838], bark: 0x3a3026, mtn: 0x3c4a66,
+    skyTop: 0x102059, skyHor: 0x537ebe, fog: 0x415a86, fogNear: 18, fogFar: 150, sunDir: [0.35, 0.8, -0.35], sunCol: 0xbfdcff, sunI: 2.8,
+    hemiSky: 0x9cc8ff, hemiGround: 0x39436d, hemiI: 1.9, grass: [0x40603a, 0x5e7e4a], dirt: 0x7a6650, rock: 0x5c5e66, leaf: [0x1f3c26, 0x325838], bark: 0x3a3026, mtn: 0x3c4a66,
     veg: { broad: 220, palm: 150, fern: 750, grass: 1200, rock: 110, dead: 20 }, motes: 0xd6ff70,
   },
   { // Lagoon Shore: turquoise lagoon on the left, palms and sand
     seed: 97, len: 430, trees: { n: 2, k: 1.4, near: 0.75, giants: 8 }, curve: [[8, 58, 0.9], [3, 24, 1.8]], hills: [[1.0, 36, 0.6]], river: true, lagoon: true, waterY: -1.5,
-    skyTop: 0x3a8fdc, skyHor: 0xe6f2ee, fog: 0xcfe4e4, fogNear: 28, fogFar: 210, sunDir: [0.4, 0.8, 0.3], sunCol: 0xfff4dc, sunI: 3.2,
-    hemiSky: 0xd4ecff, hemiGround: 0x7a6a44, hemiI: 1.15, grass: [0x6a8a38, 0x9cb45a], dirt: 0xc8a874, rock: 0x9a8e7a, leaf: [0x3a6a2e, 0x5a9040], bark: 0x6a5238, mtn: 0x8fb0a8,
+    skyTop: 0x247fc8, skyHor: 0xc5f9ed, fog: 0xcfe4e4, fogNear: 28, fogFar: 210, sunDir: [0.4, 0.8, 0.3], sunCol: 0xfff0bb, sunI: 3.2,
+    hemiSky: 0xbbf1ff, hemiGround: 0x8d8155, hemiI: 1.15, grass: [0x6a8a38, 0x9cb45a], dirt: 0xc8a874, rock: 0x9a8e7a, leaf: [0x3a6a2e, 0x5a9040], bark: 0x6a5238, mtn: 0x8fb0a8,
     veg: { broad: 80, palm: 340, fern: 380, grass: 900, rock: 120, dead: 0 }, motes: 0xffffff,
   },
   { // Frozen Peaks: snowy pass between icy mountains, falling snow
     seed: 103, len: 440, trees: { n: 2, k: 1.4, near: 0.8, giants: 6 }, curve: [[10, 50, 0.4], [4, 20, 2.4]], hills: [[3.0, 46, 0.2], [1.2, 18, 1.4]], snow: true, twilight: true,
-    skyTop: 0x101c4a, skyHor: 0x4a7a9c, fog: 0x6d8ba8, fogNear: 26, fogFar: 210, sunDir: [0.45, 0.5, 0.4], sunCol: 0xa8c0ff, sunI: 2.0,
-    hemiSky: 0xa8c8ff, hemiGround: 0x7e8a96, hemiI: 1.75, grass: [0xc4ced6, 0xe2e9ee], dirt: 0x8a8580, rock: 0x666a72, leaf: [0x1c3628, 0x2a4a36], bark: 0x3a2e24, mtn: 0x4e5d78,
+    skyTop: 0x14265f, skyHor: 0x6199bf, fog: 0x6d8ba8, fogNear: 26, fogFar: 210, sunDir: [0.45, 0.5, 0.4], sunCol: 0xaecfff, sunI: 2.0,
+    hemiSky: 0xafdeff, hemiGround: 0x797baf, hemiI: 1.75, grass: [0xc4ced6, 0xe2e9ee], dirt: 0x8a8580, rock: 0x666a72, leaf: [0x1c3628, 0x2a4a36], bark: 0x3a2e24, mtn: 0x4e5d78,
     veg: { broad: 150, palm: 0, fern: 0, grass: 260, rock: 220, dead: 90 }, motes: 0xffffff,
   },
 ];
@@ -144,8 +144,10 @@ export class World {
     this.beams = this.fallTex = this.lavaTex = this.auroraMat = this.skyObjs = null; this.shrooms = null;
     this.scene.fog = new THREE.Fog(E.fog, E.fogNear, E.fogFar);
     this.scene.background = new THREE.Color(E.fog);
-    this.hemi.color.set(E.hemiSky); this.hemi.groundColor.set(E.hemiGround); this.hemi.intensity = E.hemiI * 0.6;
-    this.sun.color.set(E.sunCol); this.sun.intensity = E.sunI * 0.75;
+    // Grade through the existing filmic curve and sky fill, before weather dimming.
+    this.renderer.toneMappingExposure = E.night ? 1.09 : E.twilight ? 1.04 : E.swamp ? 1.02 : E.plains || E.volcano ? 0.99 : 0.94;
+    this.hemi.color.set(E.hemiSky); this.hemi.groundColor.set(E.hemiGround); this.hemi.intensity = E.hemiI * 0.69;
+    this.sun.color.set(E.sunCol); this.sun.intensity = E.sunI * 0.83;
     this.sunDir = new THREE.Vector3(...E.sunDir).normalize();
     this.base = Object.assign({ sunI: this.sun.intensity, hemiI: this.hemi.intensity, fog: new THREE.Color(E.fog), top: new THREE.Color(E.skyTop), hor: new THREE.Color(E.skyHor) }, Sc.cloudColors(E));
     this.buildSky(); this.buildTerrain(); this.planRuins(); this.buildVeg(); this.buildRuins();
@@ -230,11 +232,11 @@ export class World {
       }
       g.putImageData(img, 0, 0);
     }, { repeat: true, linear: true });
-    nt.repeat.set(30, 60);
-    this.waterMat = new THREE.MeshStandardMaterial({ color: 0x2e6f78, roughness: 0.12, metalness: 0.05, normalMap: nt, normalScale: new THREE.Vector2(0.35, 0.35), transparent: true, opacity: 0.88, envMapIntensity: 1.4 });
+    nt.repeat.set(E.river ? 24 : 30, E.river ? 86 : 60);
+    this.waterMat = new THREE.MeshStandardMaterial({ color: 0x2e6f78, roughness: 0.12, metalness: 0.05, normalMap: nt, normalScale: new THREE.Vector2(0.35, E.river ? 0.56 : 0.35), transparent: true, opacity: 0.88, envMapIntensity: 1.4 });
     const g = new THREE.PlaneGeometry(E.swamp ? 700 : 400, E.len + 400); g.rotateX(-Math.PI / 2);
     this.water = new THREE.Mesh(g, this.waterMat); this.water.position.set(E.swamp ? 0 : -60, E.waterY, -E.len / 2);
-    if (E.swamp) this.waterMat.color.set(0x3c5a3e); else if (E.lagoon) this.waterMat.color.set(0x2a9aa4); else this.waterMat.color.set(0x2e6f78); this.water.receiveShadow = true;
+    if (E.swamp) this.waterMat.color.set(0x3c5a3e); else if (E.lagoon) this.waterMat.color.set(0x20a9ad); else this.waterMat.color.set(0x246d79); this.water.receiveShadow = true;
     this.root.add(this.water);
   }
 
@@ -249,7 +251,7 @@ export class World {
     const vm = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false, emissive: 0x220800 });
     const v = new THREE.Mesh(cone, vm); grp.add(v);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTex([[0, 'rgba(255,190,90,1)'], [0.3, 'rgba(255,110,40,0.6)'], [1, 'rgba(255,80,20,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-    glow.scale.set(160, 120, 1); glow.position.y = 175; grp.add(glow);
+    glow.scale.set(160, 120, 1); glow.position.y = 175; grp.add(glow); this.craterGlow = glow;
     // smoke column
     const smokeTex = radialTex([[0, 'rgba(90,80,85,0.9)'], [0.6, 'rgba(90,80,85,0.45)'], [1, 'rgba(90,80,85,0)']]);
     this.smoke = [];
@@ -495,7 +497,10 @@ export class World {
     if (this.lite && (this.tick++ & 1) === 0) this.sun.shadow.needsUpdate = true;   // slow device: shadows every other frame
     this.sky.material.uniforms.t.value = this.time;
     if (this.fallTex) this.fallTex.offset.y += dt * 0.9;
-    if (this.lavaTex) this.lavaTex.offset.y -= dt * 0.06;
+    if (this.lavaTex) {
+      this.lavaTex.offset.y -= dt * 0.06;
+      if (!this.lite && this.quality > 0.6) this.craterGlow.material.opacity = 0.86 + 0.1 * Math.sin(this.time * 2.4);
+    }
     if (this.auroraMat) this.auroraMat.uniforms.t.value = this.time * 0.25;
     this.sky.position.copy(cam.position); this.mtn.position.set(cam.position.x, 0, cam.position.z);
     // sun + shadow box follow the jeep

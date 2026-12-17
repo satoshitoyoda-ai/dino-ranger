@@ -1,6 +1,7 @@
 // Synthesized Web Audio (ported from v2.1): deep roars with reverb, footsteps, engine, music loop, ranger radio.
 import { rnd, clamp } from './util.js';
 
+let detail = false;
 let S = null, ACTf = () => true, rootf = () => 45;
 export function audioBind(settings, act, root) { S = settings; ACTf = act; rootf = root; }
 
@@ -26,7 +27,7 @@ export function audioInit() {
   o1.type = 'sawtooth'; o1.frequency.value = 28; o2.type = 'square'; o2.frequency.value = 42; f.type = 'lowpass'; f.frequency.value = 200; g.gain.value = 0.0001;
   o1.connect(f); o2.connect(f); f.connect(g); g.connect(sfxG); o1.start(); o2.start(); eng = { o1, o2, g };
   const n = AC.createBufferSource(); n.buffer = noiseBuf(); n.loop = true; const nf = AC.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 3200; nf.Q.value = 0.6;
-  const ng = AC.createGain(); ng.gain.value = 0.02; n.connect(nf); nf.connect(ng); ng.connect(ambG); n.start();
+  const ng = AC.createGain(); ng.gain.value = 0.02; n.connect(nf); nf.connect(ng); ng.connect(ambG); n.start(); wind = { f: nf, g: ng };
   // rain hiss (volume follows the weather)
   const rn = AC.createBufferSource(); rn.buffer = noiseBuf(); rn.loop = true; const rf = AC.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = 2600; const rh = AC.createBiquadFilter(); rh.type = 'highpass'; rh.frequency.value = 300;
   rainG = AC.createGain(); rainG.gain.value = 0.0001; rn.connect(rf); rf.connect(rh); rh.connect(rainG); rainG.connect(master); rn.start(AC.currentTime + 0.37);
@@ -55,55 +56,119 @@ function filtered(type, f1, f2, dur, vol, ff, q, vib, vibAmt, delay = 0) {
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.06); g.gain.setValueAtTime(vol, t + dur * 0.55); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(fl); fl.connect(g); g.connect(sfxG); g.connect(revIn); o.start(t); o.stop(t + dur + 0.1);
 }
-function roar(sz, vol) {
+function roar(sz, vol, dur) {
   if (!AC || !S.sound) return;
-  const t = AC.currentTime, dur = 1.7 * sz;
+  const t = AC.currentTime;
   const s = AC.createBufferSource(); s.buffer = noiseBuf(); s.loop = true; const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 5;
   f.frequency.setValueAtTime(600 / sz, t); f.frequency.linearRampToValueAtTime(850 / sz, t + dur * 0.25); f.frequency.exponentialRampToValueAtTime(130 / sz, t + dur);
   const g = AC.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.18); g.gain.setValueAtTime(vol, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   s.connect(f); f.connect(g); g.connect(sfxG); g.connect(revIn); s.start(t); s.stop(t + dur + 0.1);
   filtered('sawtooth', 92 / sz, 34 / sz, dur, vol * 0.9, 240, 0.7, 22, 14 / sz);
-  filtered('square', 60 / sz, 29 / sz, dur, vol * 0.45, 160, 0.7, 11, 6);
+  filtered('triangle', 205 / sz, 87 / sz, dur * 0.82, vol * 0.55, 230 / sz, 0.8, 8, 6, 0.09);
   tone(46 / sz, dur, 'sine', vol * 0.9, 28 / sz);
 }
-let lastDing = 0;
+let lastDing = 0, nextStep = 0;
 export const sfx = {
-  rapid() { tone(220, 0.07, 'square', 0.12, 80); noise(0.05, 0.16, 2600, 0, 'highpass', 0.7); },
-  spread() { tone(110, 0.25, 'sine', 0.55, 35); noise(0.22, 0.4, 900, 0, 'lowpass', 0.7); noise(0.12, 0.2, 3000, 0.01, 'highpass', 0.5); },
-  launch() { tone(90, 0.3, 'sine', 0.45, 40); noise(0.35, 0.3, 500, 0, 'bandpass', 0.8); },
-  boom() { tone(48, 1.1, 'sine', 0.8, 22); noise(1.2, 0.55, 220, 0, 'lowpass', 0.7); noise(0.25, 0.3, 1800, 0, 'bandpass', 0.6); },
+  rapid() { tone(420, 0.085, 'triangle', 0.17, 145); noise(0.055, 0.13, 2550); },
+  spread() { tone(128, 0.24, 'sine', 0.43, 45); noise(0.22, 0.32, 960, 0, 'lowpass', 0.7); noise(0.13, 0.2, 1700, 0.045); if (detail) tone(260, 0.095, 'triangle', 0.15, 114, 0.21); },
+  launch() { tone(110, 0.35, 'sine', 0.4, 48); noise(0.33, 0.26, 690); if (detail) tone(240, 0.36, 'triangle', 0.13, 680, 0.045); },
+  boom() { tone(75, 0.95, 'sine', 0.5, 30); noise(0.98, 0.36, 370, 0, 'lowpass', 0.7); tone(392, 0.8, 'sine', 0.09, 196, 0.08); if (detail) tone(587, 0.86, 'sine', 0.065, 294, 0.16); },
   thunder() { const d = 0.3 + Math.random() * 0.6; noise(2.6, 0.5, 140, d, 'lowpass', 0.6); tone(38, 2.2, 'sine', 0.35, 26, d); noise(0.4, 0.25, 900, d, 'bandpass', 0.5); },
   hurt() { tone(55, 0.5, 'sine', 0.7, 28); noise(0.25, 0.45, 600, 0, 'bandpass', 0.8); noise(0.12, 0.3, 2500, 0.02, 'bandpass', 1.2); tone(220, 0.18, 'sawtooth', 0.06, 110, 0.03); },
   heart() { tone(48, 0.16, 'sine', 0.35, 36); tone(44, 0.16, 'sine', 0.28, 34, 0.22); },
-  mg() { tone(95, 0.06, 'square', 0.18, 50); noise(0.05, 0.3, 1200, 0, 'bandpass', 0.7); noise(0.03, 0.12, 4000, 0, 'highpass', 0.5); },
+  mg() { tone(135, 0.068, 'triangle', 0.23, 55); noise(0.065, 0.24, 1120, 0, 'bandpass', 0.8); tone(640, 0.035, 'triangle', 0.065, 405, 0.024); },
   npc() { tone(170, 0.1, 'sine', 0.1, 60); noise(0.06, 0.05, 2200, 0, 'highpass', 0.7); },
-  dart() { tone(150, 0.14, 'sine', 0.4, 45); noise(0.09, 0.22, 2000, 0, 'highpass', 0.7); noise(0.3, 0.05, 5000, 0.04, 'highpass', 0.5); },
-  thunk(head) { tone(head ? 140 : 105, 0.18, 'sine', 0.45, 40); noise(0.08, 0.22, 450, 0, 'lowpass', 1); if (S.blood !== false) noise(0.14, 0.12, 800, 0.02, 'bandpass', 2.5); if (head) tone(880, 0.08, 'triangle', 0.06, null, 0.03); },
+  dart() { tone(196, 0.17, 'sine', 0.34, 55); noise(0.12, 0.21, 1950); tone(880, 0.19, 'sine', 0.07, 420, 0.028); },
+  thunk(head) { tone(164, 0.15, 'sine', 0.24, 74); noise(0.075, 0.12, 710, 0, 'lowpass', 1); tone(head ? 784 : 523, 0.26, 'sine', 0.085, null, 0.025); },
   miss() { tone(90, 0.1, 'sine', 0.15, 50); noise(0.14, 0.12, 400, 0, 'lowpass', 0.7); },
   bump() { tone(58, 0.55, 'sine', 0.6, 26); noise(0.45, 0.4, 170, 0, 'lowpass', 0.7); },
   bite() { noise(0.12, 0.35, 900, 0, 'bandpass', 1.5); tone(70, 0.3, 'sine', 0.5, 35); },
-  step(v) { tone(52, 0.2, 'sine', v, 30); noise(0.1, v * 0.4, 120, 0, 'lowpass', 0.7); },
+  step(v, mass) {
+    if (!AC || !S.sound || AC.currentTime < nextStep) return;
+    const size = clamp(mass / 4, 0, 1), pitch = 128 - size * 76;
+    nextStep = AC.currentTime + (mass < 1.6 ? 0.105 : 0.055);
+    tone(pitch, 0.12 + size * 0.23, 'sine', v, pitch * 0.56);
+    noise(0.08 + size * 0.12, v * 0.52, 1050 - size * 820, 0.012, 'lowpass', 0.85);
+  },
   fall(big) { tone(big ? 44 : 62, big ? 1.0 : 0.55, 'sine', 0.65, 24); noise(big ? 1.4 : 0.7, big ? 0.45 : 0.28, 130, 0.02, 'lowpass', 0.8); },
   ding() { if (!AC || AC.currentTime - lastDing < 0.07) return; lastDing = AC.currentTime; tone(1568, 0.1, 'triangle', 0.05); tone(2093, 0.12, 'triangle', 0.04, null, 0.05); },
-  sleepy(big) { filtered('sawtooth', big ? 120 : 260, big ? 55 : 120, big ? 1.4 : 0.8, 0.12, big ? 300 : 600, 1, 5, 6); },
+  sleepy(big) {
+    const f = big ? 262 : 523;
+    tone(f * 1.5, 0.55, 'sine', 0.12, null, 0);
+    tone(f, 0.85, 'sine', 0.11, null, 0.19);
+    if (detail) tone(f * 2, 0.62, 'sine', 0.043, null, 0.34);
+  },
   fanfare() { const n = [392, 523, 659, 784]; n.forEach((f, i) => filtered('sawtooth', f, f, 0.3, 0.09, 1400, 0.7, 5, 3, i * 0.14)); filtered('sawtooth', 1047, 1047, 0.8, 0.09, 1600, 0.7, 5, 4, 0.58); filtered('sawtooth', 784, 784, 0.8, 0.07, 1400, 0.7, 5, 3, 0.58); },
   ui() { tone(520, 0.06, 'square', 0.05); },
-  bird() { const b = rnd(2200, 3200); for (let i = 0; i < 3; i++) tone(b + rnd(-200, 300), 0.08, 'sine', 0.025, b * rnd(1.1, 1.3), i * 0.11, ambG); },
+  bird(level) { const b = habitat[level][3] * rnd(0.93, 1.09); for (let i = 0; i < 3; i++) tone(b + rnd(-200, 300), 0.14, 'sine', 0.018, b * rnd(1.1, 1.3), i * 0.11, ambG); },
 };
-export function cry(kind, mul = 1) {
-  const g = (ACTf() ? 1 : 0.45) * mul;
-  switch (kind) {
-    case 'screech': filtered('sawtooth', 620, 1150, 0.18, 0.09 * g, 1100, 4); filtered('sawtooth', 1150, 480, 0.3, 0.08 * g, 900, 4, 0, 0, 0.16); filtered('sawtooth', 170, 110, 0.4, 0.12 * g, 260, 1, 30, 10); break;
-    case 'bellow': filtered('sawtooth', 78, 46, 0.9, 0.2 * g, 230, 1.0, 7, 4); tone(44, 0.8, 'sine', 0.25 * g, 30); break;
-    case 'bellowBig': filtered('sawtooth', 60, 33, 1.5, 0.24 * g, 190, 1.0, 6, 4); tone(38, 1.4, 'sine', 0.35 * g, 25); noise(1.2, 0.1 * g, 150, 0, 'lowpass', 1); break;
-    case 'squawk': filtered('square', 650, 430, 0.22, 0.06 * g, 900, 3); filtered('square', 600, 420, 0.2, 0.05 * g, 900, 3, 0, 0, 0.25); break;
-    case 'hoot': filtered('sawtooth', 50, 38, 2.2, 0.08 * g, 160, 1, 3, 2); break;
-    case 'roar': roar(1.45, 0.32 * g); break;
+// Calls use the same family as before, with a pitch and cadence for each animal.
+const calls = {
+  compy: [1060, 0.18], raptor: [650, 0.31], alphaRaptor: [365, 0.46], dilo: [820, 0.39],
+  ptera: [720, 0.28], quetzal: [440, 0.44], para: [205, 0.88], apato: [110, 1.42],
+  pachy: [175, 0.52], carno: [116, 0.75], anky: [103, 0.62], trike: [92, 0.85], stego: [81, 1.04],
+  bigStego: [67, 1.38], bigTrike: [73, 1.25], frostTrike: [78, 1.34],
+  spino: [86, 1.68], bigSpino: [77, 1.86], rex: [70, 1.98], kingRex: [61, 2.12], shadowRex: [66, 1.86],
+};
+let nextCall = 0;
+export function cry(kind, mul = 1, species, preview = false) {
+  if (!AC || !S.sound) return;
+  // One voice per volley, even when six pellets land together.
+  if (!preview && mul < 1 && AC.currentTime < nextCall) return;
+  const [f, dur] = calls[species] || [110, 0.8], gentle = !ACTf(), g = (gentle ? 0.36 : 1) * mul;
+  nextCall = AC.currentTime + Math.min(0.45, dur * 0.35);
+  if (kind === 'screech' || kind === 'squawk') {
+    const peak = f * (kind === 'squawk' ? 1.16 : 1.48);
+    tone(f, dur * 0.68, 'sine', 0.115 * g, peak);
+    filtered('triangle', peak, f * 0.72, dur, 0.105 * g, f, 1.4, 0, 0, dur * 0.4);
+    if (!gentle) noise(dur, 0.065 * g, f * 3.2, 0.03, 'bandpass', 1.3);
+  } else if (gentle || kind === 'hoot') {
+    // Gentle giants hum a quiet descending interval instead of growling.
+    const root = Math.max(128, f);
+    filtered('triangle', root * 1.5, root, dur * 0.78, 0.14 * g, root * 1.4, 0.9, 4, 3);
+    tone(root * 2, dur, 'sine', 0.085 * g, root * 1.5, dur * 0.26);
+  } else if (kind === 'roar') {
+    roar(92 / f, 0.23 * g, dur);
+  } else {
+    filtered('sawtooth', f * 1.22, f * 0.65, dur, 0.155 * g, f * 2.7, 1, 6, 4);
+    tone(f, dur, 'sine', 0.19 * g, f * 0.56);
+    if (detail) filtered('triangle', f * 2.4, f * 1.4, dur * 0.72, 0.1 * g, f * 2, 0.8, 0, 0, 0.08);
+  }
+}
+// Wind centre frequency, wind gain, water gain and bird pitch, in mission order.
+const habitat = [
+  [840, 0.036, 0, 2250], [1150, 0.044, 0.064, 1820], [330, 0.065, 0, 960],
+  [650, 0.04, 0.025, 1320], [450, 0.055, 0, 1600], [920, 0.035, 0, 2080],
+  [580, 0.032, 0, 630], [1020, 0.04, 0.052, 1560], [510, 0.06, 0, 1130],
+];
+let wind, water, nextInsect = 0;
+function landscape(level) {
+  const [freq, gain, river] = habitat[level], t = AC.currentTime;
+  const swell = Math.sin(t * (level === 7 ? 1.1 : 0.57));
+  wind.f.frequency.setTargetAtTime(freq * (1 + swell * 0.2), t, 0.4);
+  wind.g.gain.setTargetAtTime(gain * (1 + swell * 0.28), t, 0.4);
+  if (detail && river && !water) {
+    const n = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+    n.buffer = noiseBuf(); n.loop = true; n.playbackRate.value = 0.82;
+    f.type = 'bandpass'; f.frequency.value = 2350; f.Q.value = 0.55; g.gain.value = 0;
+    n.connect(f); f.connect(g); g.connect(ambG); n.start(); water = { n, g };
+  }
+  if (water) {
+    water.g.gain.setTargetAtTime(river * (1 + 0.32 * swell), t, 0.35);
+    if (!detail || !river) { water.n.stop(t + 1.5); water = null; }
+  }
+  if (detail && t >= nextInsect && level !== 2 && level !== 4 && level !== 8) {
+    nextInsect = t + (level === 6 ? 1.4 : 3.4) + 0.48 * swell;
+    const f = 3660 + 260 * swell;
+    for (let i = 0; i < 4; i++) tone(f, 0.07, 'sine', 0.006, f * 1.045, i * 0.09, ambG);
   }
 }
 // engine + ambience follow the jeep speed
-export function audioTick(on, speedK, amb) {
+export function audioTick(on, speedK, amb, level, rich) {
+  detail = rich;
   if (!AC) return;
+  if (amb) landscape(level);
+  else if (water) { water.n.stop(AC.currentTime + 0.3); water = null; }
   eng.g.gain.setTargetAtTime(on ? 0.045 + 0.04 * clamp(speedK, 0, 1) : 0.0001, AC.currentTime, 0.2);
   eng.o1.frequency.setTargetAtTime(26 + speedK * 10, AC.currentTime, 0.3); eng.o2.frequency.setTargetAtTime(39 + speedK * 15, AC.currentTime, 0.3);
   ambG.gain.setTargetAtTime(amb ? 1 : 0.0001, AC.currentTime, 0.4);
@@ -127,6 +192,17 @@ function musicTick() {
     if (i % 8 === 4) { drum(t, 220, 120, 0.25, 0.12); hat(t, 0.12); }
     hat(t, i % 2 ? 0.025 : 0.05);
     if (Math.floor(i / 32) % 2 === 1) { const h = HORN[i % 16]; if (h !== null) mnote(midi(root + 12 + h + ch), spb * 1.8, 'sawtooth', 0.09, t, 1500); }
+    // Soft plucked answers and a sustained fifth behind the horn.
+    if (detail) {
+      if (i % 8 === 0) {
+        mnote(midi(root + ch + 12), spb * 8, 'triangle', 0.085, t, 860);
+        mnote(midi(root + ch + 19), spb * 7, 'sine', 0.06, t + 0.03, 1200);
+      }
+      if (i % 2 && i % 64 < 32) {
+        const note = [19, 24, 27, 24, 19, 22, 24, 19][Math.floor(i / 2) % 8];
+        mnote(midi(root + ch + note), spb * 2.3, 'triangle', 0.095, t + 0.025, 1800);
+      }
+    }
     mus.step++; mus.next += spb;
   }
 }

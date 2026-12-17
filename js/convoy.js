@@ -66,11 +66,18 @@ export function jeepModel() {
 }
 
 export class Convoy {
-  constructor(scene) {
+  constructor(scene, detail = true) {
     this.scene = scene;
     this.root = new THREE.Group(); scene.add(this.root);
     this.body = new THREE.Group(); this.root.add(this.body);
     this.jeep = jeepModel(); this.body.add(this.jeep);
+    if (detail) {
+      // The shadow stays on the track even when the jeep bounces.
+      const map = radialTex([[0, 'rgba(20,15,10,0.8)'], [0.56, 'rgba(20,15,10,0.54)'], [1, 'rgba(20,15,10,0)']], 64);
+      this.contact = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 5.7).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
+      this.contact.position.y = 0.065; this.root.add(this.contact);
+    }
     this.driver = ranger(0xa8956a, false); this.driver.position.set(-0.35, 1.15, -0.05); this.body.add(this.driver);
     this.gunner = ranger(0x9a8a5e, true); this.gunner.position.set(0.3, 0.95, 1.0); this.body.add(this.gunner);
     this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTex([[0, 'rgba(255,255,235,1)'], [0.3, 'rgba(255,200,110,0.9)'], [1, 'rgba(255,140,40,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
@@ -94,6 +101,7 @@ export class Convoy {
     const yF = world.ground(this.pos.x + this.fwd.x * 1.6, this.pos.z + this.fwd.z * 1.6), yB = world.ground(this.pos.x - this.fwd.x * 1.6, this.pos.z - this.fwd.z * 1.6);
     this.root.position.set(this.pos.x, (yF + yB) / 2, this.pos.z);
     this.root.rotation.set(0, Math.atan2(-this.fwd.x, -this.fwd.z), 0);
+    if (this.contact) { this.contact.visible = !world.lite; this.contact.rotation.x = Math.atan2(yF - yB, 3.2); }
     this.bump = Math.max(0, this.bump - dt * 2.5);
     this.body.rotation.set(Math.atan2(yF - yB, 3.2) + Math.sin(this.t * 9) * 0.006 * Math.min(1, this.v / 4), 0, Math.sin(this.t * 31) * 0.08 * this.bump + Math.sin(this.t * 2.3) * 0.01);
     this.body.position.y = Math.abs(Math.sin(this.t * 7)) * 0.03 * Math.min(1, this.v / 4) + this.bump * 0.15;

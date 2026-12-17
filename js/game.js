@@ -9,7 +9,7 @@ import { FX } from './fx.js';
 import { Convoy } from './convoy.js';
 import { audioBind, audioInit, sfx, cry, say, musicStart, musicStop, audioTick, ambOff, AC, setRain, englishVoices, resetVoice, LINES, loadRecordings, hasRec, isMine, saveRec, delRec, playRec, stopRec, startRecording, stopRecording, recording } from './audio.js';
 
-export const VERSION = '3.22.0';
+export const VERSION = '3.23.0';
 
 /* ================= settings (this device only) ================= */
 const SKEY = 'dinoRanger.v1';
@@ -66,14 +66,15 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 const isPhone = isTouch && Math.min(screen.width, screen.height) < 500;   // iPhones: tiny bright screen, less memory
+DINO_LOOK.lite = isPhone;
 const MIN_PR = isPhone ? 1 : 0.75;
 let PR = Math.min(window.devicePixelRatio || 1, isPhone ? 1.5 : isTouch ? 1.3 : 1.75);
 const world = new World(renderer); world.setShadowSize(isPhone ? 768 : isTouch ? 1024 : 2048); if (isTouch) world.quality = isPhone ? 0.6 : 0.75;
 const scene = world.scene;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 1400); scene.add(camera);
 const cockpit = new Cockpit(camera);
-const fx = new FX(scene);
-const convoy = new Convoy(scene);   // Ranger Two's jeep
+const fx = new FX(scene, !isPhone);
+const convoy = new Convoy(scene, !isPhone);   // Ranger Two's jeep
 let W = 0, H = 0, U = 1;              // U: scale of the score panels (smaller on a phone held sideways)
 const SAFE = { l: 0, t: 0 };           // notch / Dynamic Island inset, so the panels stay on the visible screen
 function resize() {
@@ -111,9 +112,16 @@ function optimise(d) { // merge static meshes that share a joint + material -> f
 }
 function mkDino(kind, size = 1, variant = 0) { const d = new Dino(kind, { size, variant }); if (!d.gl) optimise(d); scene.add(d.root); d.onStep = footfall; return d; }
 function footfall(d, side) {
-  const big = d.mass >= 1.6; if (!big || !d.root.parent) return;
+  const big = d.mass >= 1.6; if (!d.root.parent) return;
+  if (!big) {
+    if (fx.detail && S.sound) {
+      const near = d.pos.distanceTo(camera.position);
+      if (near < 14) sfx.step(clamp(d.mass * 0.35 / Math.max(3, near), 0.015, 0.1), d.mass);
+    }
+    return;
+  }
   const dist = Math.max(2, d.pos.distanceTo(camera.position)), w = d.mass;
-  if (dist < 45) sfx.step(clamp(w * 0.9 / dist, 0.02, 0.45));
+  if (dist < 45) sfx.step(clamp(w * 0.9 / dist, 0.02, 0.45), w);
   if (dist < 30) G.shake = Math.max(G.shake, clamp(w * 0.35 / dist, 0, 0.28));
   if (dist < 35) { const fx0 = Math.sin(d.heading), fz0 = Math.cos(d.heading), L = d.dims.len * d.size * 0.15, W = d.dims.halfW * d.size;
     fx.dust(tmp2.set(d.pos.x + fx0 * L * side + fz0 * W * side, d.pos.y + 0.1, d.pos.z + fz0 * L * side - fx0 * W * side), 3, clamp(w * 0.18, 0.3, 1.1)); }
@@ -151,7 +159,7 @@ function spawnDino(o = {}) {
     d.vmax = rnd(sp.speed[0], sp.speed[1]) * D().speedMul; d.gait = d.vmax > (sp.type === 'thero' ? 3.4 : 3.0) ? 'run' : 'walk';
     d.mode = role; d.hp = speciesHp(kind); d.hpMax = d.hp; d.side = side; d.t = 0; d.stun = 0; d.cried = false; d.leapRoll = kind === 'raptor' && Math.random() < 0.5;
     if (role === 'cross') { const tgtS = G.s + (ambush ? rnd(9, 14) : rnd(13, 22)), Rb = world.dirAt(tgtS).cross(UP).normalize(); d.goal = world.posAt(tgtS).addScaledVector(Rb, -side * (world.env.river ? 4.5 : ambush ? rnd(8, 12) : rnd(10, 22))); }
-    if (ambush) { d.vmax = Math.max(d.vmax, sp.speed[1] * 0.8 * D().speedMul); d.gait = 'run'; d.cried = true; setTimeout(() => cry(sp.cry, 0.9), 50); }
+    if (ambush) { d.vmax = Math.max(d.vmax, sp.speed[1] * 0.8 * D().speedMul); d.gait = 'run'; d.cried = true; setTimeout(() => cry(sp.cry, 0.9, d.kind), 50); }
     if (kind === 'raptor' && role === 'charge' && ACT() && !swamp && !ambush && Math.random() < 0.25) { // this one hunts Ranger Two's jeep
       d.mode = 'chargeNPC'; d.attackingConvoy = true; const cs = convoy.s + rnd(10, 20), cb = world.posAt(cs), cR = world.dirAt(cs).cross(UP).normalize();
       d.pos.copy(cb).addScaledVector(cR, side * rnd(7, 11)); d.pos.y = groundAt(d.pos); }
@@ -249,7 +257,7 @@ const WOUND_G = new THREE.SphereGeometry(0.075, 10, 8); WOUND_G.userData.keep = 
 function dartArrive(dt) {
   const { hit } = dt, w = dt.w || WEAPONS.rifle;
   if (w.splash) return explode(dt, hit);
-  if (hit.miss) { sfx.miss(); if (hit.ground) fx.dust(dt.to, 4, 0.25, [0.55, 0.48, 0.36]); return; }
+  if (hit.miss) { sfx.miss(); if (hit.ground) { fx.dust(dt.to, 4, 0.25, [0.55, 0.48, 0.36]); fx.sparks(dt.to, 0.68, 4); } return; }
   const d = hit.d; if (!d || d.mode === 'dead' || !d.root.parent) { sfx.miss(); return; }
   const wp = hit.obj.localToWorld(hit.local.clone()), dir = tmp2.copy(dt.to).sub(dt.from).normalize();
   stickDart(d, hit.obj, hit.local, dir); stat('hits'); if (hit.head) stat('heads');
@@ -264,14 +272,16 @@ function damage(d, dmg, wp, dir, head, fxK = 1) {
   d.kb = (d.kb || new THREE.Vector3()).addScaledVector(tmp.set(dir.x, 0, dir.z).normalize(), kb);
   d.jolt = Math.min(1, (d.jolt || 0) + 0.45 + dmg * 0.2); d.flinchDir = Math.sign(jeepR.dot(dir)) || 1;
   mark(wp, head);
-  if (BLOOD()) fx.blood(wp, dir, (d.boss ? 1.6 : 1) * (head ? 1.3 : 1) * Math.max(0.8, d.size) * fxK, Math.round((head ? 30 : 20) * fxK));
-  else fx.puff(wp, 0.3);
+  if (BLOOD()) {
+    fx.blood(wp, dir, (d.boss ? 1.6 : 1) * (head ? 1.3 : 1) * Math.max(0.8, d.size) * fxK, Math.round((head ? 30 : 20) * fxK));
+    fx.sparks(wp, 0.75 * fxK, 4);
+  } else fx.puff(wp, 0.3);
   d.hitT = 0.35; d.stun = 0.7; d.flinchDir = Math.random() < 0.5 ? -1 : 1;
   if (head) pop(wp, '★★');
   if (d.boss) { const before = Math.floor(d.fed); d.fed += dmg; d.jolt *= 0.4;
-    if (!d.enraged && d.fed >= d.hp / 2 && d.fed < d.hp) { d.enraged = true; setSub(d, 'roar'); G.shake = Math.max(G.shake, 0.5); say("It's getting angry! Keep firing, ranger!", true, 'alert', 'angry'); } const n = Math.floor(d.fed) - before; if (n > 0) star(wp, Math.min(n, 4)); if (d.fed >= d.hp) bossDone(); else cry(d.sp.cry, 0.4); return; }
+    if (!d.enraged && d.fed >= d.hp / 2 && d.fed < d.hp) { d.enraged = true; setSub(d, 'roar'); G.shake = Math.max(G.shake, 0.5); say("It's getting angry! Keep firing, ranger!", true, 'alert', 'angry'); } const n = Math.floor(d.fed) - before; if (n > 0) star(wp, Math.min(n, 4)); if (d.fed >= d.hp) bossDone(); else cry(d.sp.cry, 0.4, d.kind); return; }
   d.hp -= dmg;
-  if (d.hp <= 0) { killDino(d, wp, head); G.hitStop = 0.07; mark(wp, true); buzz(40); } else { cry(d.sp.cry, 0.6); if (head) G.hitStop = 0.04; }
+  if (d.hp <= 0) { killDino(d, wp, head); G.hitStop = 0.07; mark(wp, true); buzz(40); } else { cry(d.sp.cry, 0.6, d.kind); if (head) G.hitStop = 0.04; }
 }
 function explode(dt, hit) {
   const at = hit.miss ? dt.to.clone() : hit.obj.localToWorld(hit.local.clone()), w = dt.w;
@@ -292,7 +302,7 @@ function explode(dt, hit) {
 }
 function killDino(d, wp, head) {
   stat('kills');
-  d.mode = 'dead'; d.setAnim('dead'); d.deadT = 0; d.speed = 0; cry(d.sp.cry, 0.9);
+  d.mode = 'dead'; d.setAnim('dead'); d.deadT = 0; d.speed = 0; cry(d.sp.cry, 0.9, d.kind);
   if (!BLOOD()) setTimeout(() => sfx.sleepy(false), 500);
   star(wp, d.hpMax + (head ? 1 : 0)); meet(d.kind);
 }
@@ -314,14 +324,14 @@ function updDino(d, dt) {
   d.t += dt; d.stun = Math.max(0, d.stun - dt);
   const sp = d.sp, act = ACT(), toJ = tmp.copy(jeepPos).sub(d.pos), dist = Math.hypot(toJ.x, toJ.z), ahead = -toJ.dot(jeepF);
   const slow = d.stun > 0 ? 0.25 : 1;
-  if (!d.cried && dist < 26 && d.mode !== 'dead') { d.cried = true; cry(sp.cry, 0.8); }
+  if (!d.cried && dist < 26 && d.mode !== 'dead') { d.cried = true; cry(sp.cry, 0.8, d.kind); }
   if (sp.type === 'flyer') return updFlyer(d, dt, dist, ahead);
   const reach = 5.2 + d.dims.len * d.size * 0.3;
   switch (d.mode) {
     case 'charge': {
       const lead = clamp(dist * 0.75, 4, 26), tx = jeepPos.x + jeepF.x * lead, tz = jeepPos.z + jeepF.z * lead; // swing onto the road ahead, then straight at the jeep
       turnTo(d, tx, tz, 2.6, dt); stepFwd(d, d.vmax * slow, dt); d.setAnim(d.gait); d.headLook = 0;
-      if (d.leapRoll && act && dist < 8 && !d.leapt) { d.leapt = true; d.setAnim('leap'); cry('screech'); }
+      if (d.leapRoll && act && dist < 8 && !d.leapt) { d.leapt = true; d.setAnim('leap'); cry('screech', 1, d.kind); }
       if (!act && dist < 10) { d.mode = 'stare'; d.t = 0; }
       else if (dist < reach) { d.mode = 'attack'; d.t = 0; d.bit = false; d.setAnim('attack'); }
       break; }
@@ -379,7 +389,7 @@ function updFlyer(d, dt, dist, ahead) {
     d.pos.y += ((gy + targetAlt) - d.pos.y) * Math.min(1, dt * 1.5);
     d.bank = clamp((d.lastH != null ? (d.heading - d.lastH) / dt : 0) * -0.4, -0.6, 0.6); d.lastH = d.heading;
     d.setAnim(dist < 20 && dist > 6 ? 'glide' : 'fly');
-    if (dist < 5) { d.mode = 'pass'; d.t = 0; cry('squawk'); if (act) { G.shake = Math.max(G.shake, 0.18); if (Math.abs(d.lane) < 2.5) hurt(S.diff === 'easy' ? 5 : 8); } }
+    if (dist < 5) { d.mode = 'pass'; d.t = 0; cry('squawk', 1, d.kind); if (act) { G.shake = Math.max(G.shake, 0.18); if (Math.abs(d.lane) < 2.5) hurt(S.diff === 'easy' ? 5 : 8); } }
   } else if (d.mode === 'pass') { stepFwd(d, d.vmax, dt); d.pos.y += dt * 4; d.setAnim('fly'); if (d.t > 5) d.mode = 'gone'; }
   if (ahead < -20 || dist > 110) d.mode = 'gone';
 }
@@ -391,7 +401,7 @@ function spawnBoss() {
   for (const d of G.dinos) if (d.mode !== 'dead') { d.mode = 'leave'; d.t = 0; d.leaveSide = d.side || 1; }
   say(lv.bossSay, true, 'alert', 'boss');
 }
-function setSub(b, s) { b.sub = s; b.subT = 0; if (s === 'roar') { b.setAnim('roar'); cry(b.sp.cry); G.shake = Math.max(G.shake, ACT() ? 0.35 : 0.08); } }
+function setSub(b, s) { b.sub = s; b.subT = 0; if (s === 'roar') { b.setAnim('roar'); cry(b.sp.cry, 1, b.kind); G.shake = Math.max(G.shake, ACT() ? 0.35 : 0.08); } }
 function updBoss(b, dt) {
   b.subT += dt; const act = ACT();
   if (b.mode === 'walk') {
@@ -400,7 +410,7 @@ function updBoss(b, dt) {
       case 'roar': b.speed = 0; if (b.subT > 1.9) { setSub(b, 'stalk'); b.setAnim('walk'); } break;
       case 'stalk': { const want = act ? 11 : 14; b.fwd += (want - b.fwd) * dt * 0.6; b.lat = Math.sin(b.t * 0.55) * 3; b.speed = 2.2; b.setAnim('walk'); if (b.subT > (act ? (b.enraged ? 2.6 : 3.6) : 5.5)) setSub(b, act ? 'lunge' : 'roar'); break; }
       case 'lunge': b.fwd -= (b.enraged ? 12 : 9) * dt; b.lat += ((b.lat >= 0 ? 2.6 : -2.6) - b.lat) * dt * 2; b.speed = 8; b.setAnim('run'); if (b.fwd < 6.5 + b.size) { setSub(b, 'bite'); b.setAnim('attack'); } break;
-      case 'bite': b.speed = 0; if (!b.bit && b.animT > 0.38) { b.bit = true; biteHit(b, true); cry(b.sp.cry, 0.5); } if (b.animT > 0.9) { b.bit = false; setSub(b, 'back'); } break;
+      case 'bite': b.speed = 0; if (!b.bit && b.animT > 0.38) { b.bit = true; biteHit(b, true); cry(b.sp.cry, 0.5, b.kind); } if (b.animT > 0.9) { b.bit = false; setSub(b, 'back'); } break;
       case 'back': b.fwd += 6 * dt; b.speed = 3; b.setAnim('walk'); if (b.fwd >= 13) setSub(b, 'roar'); break;
     }
   } else if (b.mode === 'dead') {
@@ -416,7 +426,7 @@ function updBoss(b, dt) {
 function bossDone() {
   stat('kills');
   const b = G.boss; b.mode = 'dead'; b.setAnim('dead'); b.deadT = 0; G.phase = 'done'; G.doneT = 0; G.vT = 0;
-  cry(b.sp.cry, 1); if (!BLOOD()) setTimeout(() => sfx.sleepy(true), 600); setTimeout(() => sfx.fanfare(), 1700);
+  cry(b.sp.cry, 1, b.kind); if (!BLOOD()) setTimeout(() => sfx.sleepy(true), 600); setTimeout(() => sfx.fanfare(), 1700);
   star(b.bodyWorld(new THREE.Vector3()), 5); meet(b.kind);
   say((BLOOD() ? "It's down!" : "It's asleep!") + ' Great shot, ranger' + nameBit() + '!', true, 'cheer', 'down');
 }
@@ -434,7 +444,11 @@ function clearLevel() {
   for (const d of G.dinos) removeDino(d); G.dinos = []; if (G.boss) { removeDino(G.boss); G.boss = null; }
   for (const dt of G.darts) scene.remove(dt.m); G.darts = []; fx.clear(); G.stars = []; G.pops = [];
 }
-function buildLevel(i) { G.level = i; clearLevel(); world.build(i); spawnHerd(); G.s = 0; G.v = 0; G.vT = 0; G.lookPt = null; placeJeep(0); convoy.reset(0); }
+function buildLevel(i) {
+  G.level = i; clearLevel(); world.build(i);
+  DINO_LOOK.rimColor.value.set(world.env.sunCol).lerp(world.hemi.color, 0.32);
+  spawnHerd(); G.s = 0; G.v = 0; G.vT = 0; G.lookPt = null; placeJeep(0); convoy.reset(0);
+}
 function toTitle() {
   G.state = 'title'; musicStop(); buildLevel(0); world.setWeather('clear', true); G.wx = ['clear']; G.s = 4; G.vT = 0.8; G.aim = { x: W / 2, y: H * 0.45 };
   for (const [k, sOff, lat] of [['raptor', 13, -4.5], ['trike', 19, 6], ['raptor', 15, -6.5], ['stego', 30, -9]]) { const d = mkDino(k); const b = world.posAt(G.s + sOff), R = world.dirAt(G.s + sOff).cross(UP).normalize(); d.pos.copy(b).addScaledVector(R, lat); d.pos.y = groundAt(d.pos); d.heading = Math.atan2(-R.x * Math.sign(lat), -R.z * Math.sign(lat)) + 0.6; d.mode = 'idle'; d.setAnim('idle'); G.dinos.push(d); }
@@ -481,7 +495,7 @@ const NPC_LINES = ['Ranger Two here! Dinosaurs ahead!', 'We see raptors on the l
 function npcHit(d, wp, dir) {
   if (BLOOD()) fx.blood(wp, dir, 0.7, 10); else fx.puff(wp, 0.25);
   d.hitT = 0.3; d.stun = 0.4;
-  if (d.attackingConvoy && !d.boss) { d.hp -= 1; if (d.hp <= 0) { d.mode = 'dead'; d.setAnim('dead'); d.deadT = 0; d.speed = 0; cry(d.sp.cry, 0.5); } }
+  if (d.attackingConvoy && !d.boss) { d.hp -= 1; if (d.hp <= 0) { d.mode = 'dead'; d.setAnim('dead'); d.deadT = 0; d.speed = 0; cry(d.sp.cry, 0.5, d.kind); } }
 }
 // being bitten: red edge pulse, claw scratches, blood splats, camera jolt + zoom punch, gun knocked, slow-mo, buzz
 function ouch(big) {
@@ -597,14 +611,16 @@ function placeJeep(dt) {
 }
 
 /* ================= update ================= */
+const trailStart = new THREE.Vector3();
 let engT = 0;
 function update(dt) {
+  DINO_LOOK.lite = isPhone || world.lite; fx.detail = !DINO_LOOK.lite;
   G.t += dt;
   const live = ['title', 'intro', 'play', 'clear', 'end', 'rest', 'over', 'courses'].includes(G.state);
-  if (AC && (engT -= dt) <= 0) { engT = 0.1; audioTick(S.sound && live && !['title', 'end', 'rest', 'courses'].includes(G.state), G.v / RIDE, S.sound && live); }
+  if (AC && (engT -= dt) <= 0) { engT = 0.1; audioTick(S.sound && live && !['title', 'end', 'rest', 'courses'].includes(G.state), G.v / RIDE, S.sound && live, G.level, fx.detail); }
   if (!live && G.state !== 'guide' && G.state !== 'parent') return;
   if (!live) { world.update(dt, camera); return; }
-  if ((G.birdT -= dt) <= 0) { G.birdT = rnd(2, 5); if (G.level !== 2) sfx.bird(); }
+  if ((G.birdT -= dt) <= 0) { G.birdT = rnd(2, 5); if (G.level !== 2) sfx.bird(G.level); }
   G.v += (G.vT - G.v) * Math.min(1, dt * 1.4); G.s += G.v * dt;
   if ((G.state === 'title' || G.state === 'courses') && G.s > 30) G.s = 4;
   placeJeep(dt);
@@ -629,7 +645,12 @@ function update(dt) {
   for (const d of G.bg) { d.pos.x += Math.sin(d.heading) * d.speed * dt; d.pos.z += Math.cos(d.heading) * d.speed * dt; settle(d); d.update(dt); }
   if (G.boss) { G.boss.t += 0; updBoss(G.boss, dt); G.boss.update(dt); }
   // darts in flight
-  for (const dt2 of G.darts) { dt2.t += dt; const u = clamp(dt2.t / dt2.dur, 0, 1); if (dt2.hit.d && dt2.hit.obj) dt2.to = dt2.hit.obj.localToWorld(dt2.hit.local.clone()); dt2.m.position.lerpVectors(dt2.from, dt2.to, u); aimDart(dt2.m, dt2.from, dt2.to); if (u >= 1) { dt2.done = true; scene.remove(dt2.m); dartArrive(dt2); } }
+  for (const dt2 of G.darts) {
+    if (fx.detail) trailStart.copy(dt2.m.position);
+    dt2.t += dt; const u = clamp(dt2.t / dt2.dur, 0, 1); if (dt2.hit.d && dt2.hit.obj) dt2.to = dt2.hit.obj.localToWorld(dt2.hit.local.clone()); dt2.m.position.lerpVectors(dt2.from, dt2.to, u); aimDart(dt2.m, dt2.from, dt2.to);
+    if (fx.detail) fx.trail(trailStart, dt2.m.position, dt2.w.splash);
+    if (u >= 1) { dt2.done = true; scene.remove(dt2.m); dartArrive(dt2); }
+  }
   G.darts = G.darts.filter(d => !d.done);
   // aim the rifle at the finger (or the last tap)
   ndc.set(G.aim.x / W * 2 - 1, -(G.aim.y / H) * 2 + 1); ray.setFromCamera(ndc, camera);
@@ -653,11 +674,11 @@ function rr(x, y, w, h, r) { hx.beginPath(); hx.moveTo(x + r, y); hx.arcTo(x + w
 function starShape(x, y, r, fill, stroke) { hx.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * 0.48 : r; hx.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } hx.closePath(); hx.fillStyle = fill; hx.fill(); if (stroke) { hx.strokeStyle = stroke; hx.lineWidth = Math.max(2, r * 0.14); hx.lineJoin = 'round'; hx.stroke(); } }
 function drawHUD() {
   hx.clearRect(0, 0, W, H);
-  if (G.red > 0) { hx.fillStyle = 'rgba(150,10,10,' + (G.red * 0.25) + ')'; hx.fillRect(0, 0, W, H); }
+  if (BLOOD() && G.red > 0) { hx.fillStyle = 'rgba(150,10,10,' + (G.red * 0.25) + ')'; hx.fillRect(0, 0, W, H); }
   // damage edge pulse (+ steady pulse when energy is low)
   const low = S.energy && G.state === 'play' && G.energy < 30 ? 0.18 + 0.12 * Math.sin(G.t * 6) : 0, dv = Math.min(1, G.dmgFx * 0.6 + low);
-  if (dv > 0.01) { const g2 = hx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.85); g2.addColorStop(0, 'rgba(160,0,0,0)'); g2.addColorStop(1, (BLOOD() ? 'rgba(170,0,0,' : 'rgba(255,255,255,') + dv + ')'); hx.fillStyle = g2; hx.fillRect(0, 0, W, H); }
-  for (const sp of G.splats) { const a = Math.max(0, 1 - sp.t / 2.4) * 0.8, dr = Math.min(1, sp.t / 1.5) * sp.drip; hx.fillStyle = 'rgba(110,0,0,' + a + ')'; hx.beginPath(); hx.arc(sp.x, sp.y, sp.r, 0, 7); hx.fill(); hx.fillRect(sp.x - sp.r * 0.15, sp.y, sp.r * 0.3, sp.r * 0.4 + dr); hx.beginPath(); hx.arc(sp.x, sp.y + sp.r * 0.4 + dr, sp.r * 0.15, 0, 7); hx.fill(); }
+  if (dv > 0.01) { const g2 = hx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.85); g2.addColorStop(0, BLOOD() ? 'rgba(160,0,0,0)' : 'rgba(255,255,255,0)'); g2.addColorStop(1, (BLOOD() ? 'rgba(170,0,0,' : 'rgba(255,255,255,') + dv + ')'); hx.fillStyle = g2; hx.fillRect(0, 0, W, H); }
+  if (BLOOD()) for (const sp of G.splats) { const a = Math.max(0, 1 - sp.t / 2.4) * 0.8, dr = Math.min(1, sp.t / 1.5) * sp.drip; hx.fillStyle = 'rgba(110,0,0,' + a + ')'; hx.beginPath(); hx.arc(sp.x, sp.y, sp.r, 0, 7); hx.fill(); hx.fillRect(sp.x - sp.r * 0.15, sp.y, sp.r * 0.3, sp.r * 0.4 + dr); hx.beginPath(); hx.arc(sp.x, sp.y + sp.r * 0.4 + dr, sp.r * 0.15, 0, 7); hx.fill(); }
   if (G.scratch) { const c = G.scratch, a = Math.max(0, 1 - c.t / 1.3), L = Math.min(W, H) * 0.55 * Math.min(1, c.t * 8);
     hx.save(); hx.translate(c.x, c.y); hx.rotate(c.a + 0.6); hx.lineCap = 'round';
     for (let i = -1; i <= 1; i++) { hx.strokeStyle = (BLOOD() ? 'rgba(90,0,0,' : 'rgba(40,40,40,') + a * 0.85 + ')'; hx.lineWidth = 9; hx.beginPath(); hx.moveTo(-L / 2, i * 38); hx.quadraticCurveTo(0, i * 38 + 25, L / 2, i * 38 + 10); hx.stroke();
@@ -668,9 +689,9 @@ function drawHUD() {
   for (const p of G.pointers.values()) {
     hx.lineWidth = 4; hx.strokeStyle = 'rgba(255,255,255,0.95)'; hx.beginPath(); hx.arc(p.x, p.y, 30, 0, 7); hx.stroke();
     hx.strokeStyle = 'rgba(120,230,120,0.95)'; hx.lineWidth = 3; hx.beginPath(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { hx.moveTo(p.x + dx * 18, p.y + dy * 18); hx.lineTo(p.x + dx * 40, p.y + dy * 40); } hx.stroke();
-    hx.fillStyle = 'rgba(255,80,60,0.95)'; hx.beginPath(); hx.arc(p.x, p.y, 3.5, 0, 7); hx.fill();
+    hx.fillStyle = BLOOD() ? 'rgba(255,80,60,0.95)' : '#ffdf65'; hx.beginPath(); hx.arc(p.x, p.y, 3.5, 0, 7); hx.fill();
   }
-  for (const m of G.marks) { const a = 1 - m.t / 0.22, r = (m.big ? 16 : 10) + m.t * 40; hx.globalAlpha = Math.max(0, a); hx.lineWidth = m.big ? 5 : 3.5; hx.strokeStyle = m.big ? '#ff4030' : '#ffffff'; hx.beginPath();
+  for (const m of G.marks) { const a = 1 - m.t / 0.22, r = (m.big ? 16 : 10) + m.t * 40; hx.globalAlpha = Math.max(0, a); hx.lineWidth = m.big ? 5 : 3.5; hx.strokeStyle = m.big ? (BLOOD() ? '#ff4030' : '#ffdf65') : '#ffffff'; hx.beginPath();
     for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { hx.moveTo(m.x + sx * r * 0.45, m.y + sy * r * 0.45); hx.lineTo(m.x + sx * r, m.y + sy * r); } hx.stroke(); hx.globalAlpha = 1; }
   for (const p of G.pops) { const a = clamp(1 - p.t / 0.9, 0, 1); hx.globalAlpha = a; hx.font = '900 34px system-ui, sans-serif'; hx.textAlign = 'center'; hx.lineWidth = 6; hx.strokeStyle = '#2E2A1E'; hx.strokeText(p.text, p.x, p.y - p.t * 50); hx.fillStyle = '#F2C14E'; hx.fillText(p.text, p.x, p.y - p.t * 50); hx.globalAlpha = 1; hx.textAlign = 'start'; }
   for (const s of G.stars) { const u = clamp(s.t / s.dur, 0, 1), e = u * u * (3 - 2 * u), tx = SAFE.l + 60 * U, ty = SAFE.t + 52 * U, cx = (s.sx + tx) / 2, cy = Math.min(s.sy, ty) - 120;
@@ -684,7 +705,7 @@ function drawHUD() {
     hx.fillStyle = 'rgba(243,235,211,0.92)'; rr(14 + sh, 100, 176, 34, 12); hx.fill(); hx.lineWidth = 3; hx.strokeStyle = '#2E2A1E'; hx.stroke();
     hx.font = '22px system-ui, sans-serif'; hx.fillText('🚙', 22 + sh, 118);
     hx.fillStyle = '#5a4a34'; rr(56 + sh, 108, 124, 18, 8); hx.fill();
-    hx.fillStyle = e > 0.5 ? '#6DBE45' : e > 0.25 ? '#E8B83A' : '#D9472B'; if (e > 0) { rr(56 + sh, 108, Math.max(14, 124 * e), 18, 8); hx.fill(); } }
+    hx.fillStyle = e > 0.5 ? '#6DBE45' : e > 0.25 ? '#E8B83A' : BLOOD() ? '#D9472B' : '#f3a629'; if (e > 0) { rr(56 + sh, 108, Math.max(14, 124 * e), 18, 8); hx.fill(); } }
   const Wu = (W - 2 * SAFE.l) / U, cx = Wu / 2, y = 52;
   if (G.phase === 'ride' && world.env) {
     const w = Math.min(420, Wu * 0.36), u = clamp(G.s / world.env.len, 0, 1);
@@ -774,7 +795,7 @@ function openGuide() {
     const nm = document.createElement('i'); nm.textContent = seen ? SPECIES[k].name : ''; b.appendChild(nm);
     if (seen) { const n = document.createElement('b'); n.textContent = '🎯 ' + S.seen[k]; b.appendChild(n); }
     try { portrait(cvs, k, seen); } catch (e) { console.warn(e); }
-    b.addEventListener('click', () => { audioInit(); b.classList.remove('hop'); void b.offsetWidth; b.classList.add('hop'); if (seen) { cry(SPECIES[k].cry, 0.6); setTimeout(() => say(SPECIES[k].name + '!'), 500); } else sfx.ui(); });
+    b.addEventListener('click', () => { audioInit(); b.classList.remove('hop'); void b.offsetWidth; b.classList.add('hop'); if (seen) { cry(SPECIES[k].cry, 0.6, k, true); setTimeout(() => say(SPECIES[k].name + '!'), 500); } else sfx.ui(); });
     grid.appendChild(b);
   }
   show('guide');

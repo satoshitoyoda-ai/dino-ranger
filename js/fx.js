@@ -4,7 +4,8 @@ import { rnd, radialTex, canvasTex, clamp } from './util.js';
 
 const MAX = 900;
 export class FX {
-  constructor(scene) {
+  constructor(scene, detail = true) {
+    this.detail = detail;
     this.scene = scene; this.n = 0;
     const g = new THREE.BufferGeometry();
     this.pos = new Float32Array(MAX * 3); this.col = new Float32Array(MAX * 3); this.alpha = new Float32Array(MAX); this.size = new Float32Array(MAX);
@@ -33,12 +34,36 @@ export class FX {
   dust(at, n = 10, r = 1, col = [0.62, 0.55, 0.42]) {
     for (let i = 0; i < n; i++) this.add({ p: at.clone().add(new THREE.Vector3(rnd(-r, r), rnd(0, 0.3), rnd(-r, r))), v: new THREE.Vector3(rnd(-1, 1), rnd(0.3, 1.2), rnd(-1, 1)).multiplyScalar(r * 0.8), g: -0.2, life: rnd(0.8, 1.6), max: 1.6, s: rnd(0.5, 1.1) * r, c: col, a: 0.5, grow: 0.9 * r });
   }
-  boom(at, k = 1) { // fireball + smoke + dirt
-    for (let i = 0; i < 26; i++) this.add({ p: at.clone(), v: new THREE.Vector3(rnd(-1, 1), rnd(0.2, 1.5), rnd(-1, 1)).multiplyScalar(rnd(2, 6) * k), g: 1.5, life: rnd(0.25, 0.55), max: 0.55, s: rnd(0.4, 0.9) * k, c: [[1, 0.85, 0.4], [1, 0.55, 0.15], [0.95, 0.35, 0.08]][i % 3], a: 0.95, grow: 1.5 * k });
-    for (let i = 0; i < 14; i++) this.add({ p: at.clone().add(new THREE.Vector3(rnd(-0.6, 0.6), rnd(0, 0.5), rnd(-0.6, 0.6))), v: new THREE.Vector3(rnd(-0.8, 0.8), rnd(1, 2.5), rnd(-0.8, 0.8)), g: -0.3, life: rnd(1.2, 2.2), max: 2.2, s: rnd(1, 1.8) * k, c: [0.25, 0.23, 0.22], a: 0.55, grow: 1.2 * k });
+  // Reuse the particle batch. Leave headroom for the original hit effects.
+  trail(from, to, shell) {
+    if (!this.detail || this.P.length > MAX - 150) return;
+    const c = shell ? [0.58, 0.92, 1] : [1, 0.94, 0.6];
+    for (let i = 0; i < 5; i++) {
+      const life = (shell ? 0.16 : 0.075) + i * 0.006;
+      this.add({ p: from.clone().lerp(to, i / 5), v: new THREE.Vector3(), g: 0, life, max: life, s: shell ? 0.15 : 0.058, c, a: 0.48, grow: shell ? 0.58 : 0.15 });
+    }
+  }
+  sparks(at, k, n) {
+    if (!this.detail || this.P.length > MAX - 150) return;
+    for (let i = 0; i < n; i++) {
+      const a = i * 2.4, life = 0.19 + (i % 4) * 0.05;
+      const v = new THREE.Vector3(Math.cos(a), 0.55 + Math.sin(a * 1.6), Math.sin(a)).multiplyScalar(k * 1.8);
+      this.add({ p: at.clone(), v, g: 3, life, max: life, s: 0.11 * k, c: i % 2 ? [1, 0.91, 0.42] : [0.68, 1, 1], a: 1, grow: -0.18 * k });
+    }
+  }
+  boom(at, k = 1) { // cool sleepy burst, expanding ring and mist
+    if (this.detail) {
+      for (let i = 0; i < 28; i++) {
+        const a = i * Math.PI / 14, v = new THREE.Vector3(Math.cos(a), 0.2, Math.sin(a)).multiplyScalar(6 * k);
+        this.add({ p: at.clone(), v, g: 0, life: 0.4, max: 0.4, s: 0.32 * k, c: [0.73, 1, 1], a: 0.78, grow: 0.52 });
+      }
+      this.sparks(at, 2.3 * k, 13);
+    }
+    for (let i = 0; i < 26; i++) this.add({ p: at.clone(), v: new THREE.Vector3(rnd(-1, 1), rnd(0.2, 1.5), rnd(-1, 1)).multiplyScalar(rnd(2, 6) * k), g: 1.5, life: rnd(0.25, 0.55), max: 0.55, s: rnd(0.4, 0.9) * k, c: [[1, 0.94, 0.69], [0.52, 0.92, 1], [0.56, 0.65, 1]][i % 3], a: 0.95, grow: 1.5 * k });
+    for (let i = 0; i < 14; i++) this.add({ p: at.clone().add(new THREE.Vector3(rnd(-0.6, 0.6), rnd(0, 0.5), rnd(-0.6, 0.6))), v: new THREE.Vector3(rnd(-0.8, 0.8), rnd(1, 2.5), rnd(-0.8, 0.8)), g: -0.3, life: rnd(1.2, 2.2), max: 2.2, s: rnd(1, 1.8) * k, c: [0.63, 0.72, 0.85], a: 0.38, grow: 1.2 * k });
     this.dust(at, 10, 1.4 * k);
   }
-  puff(at, s = 0.25) { this.add({ p: at.clone(), v: new THREE.Vector3(0, 0.3, 0), g: 0, life: 0.3, max: 0.3, s, c: [1, 0.96, 0.85], a: 0.6, grow: 1 }); }
+  puff(at, s = 0.25) { this.sparks(at, s * 3, 6); this.add({ p: at.clone(), v: new THREE.Vector3(0, 0.3, 0), g: 0, life: 0.3, max: 0.3, s, c: [1, 0.96, 0.85], a: 0.6, grow: 1 }); }
   pool(at, k) { const m = new THREE.Mesh(new THREE.CircleGeometry(1, 24), new THREE.MeshBasicMaterial({ map: this.poolTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: true }));
     m.rotation.x = -Math.PI / 2; m.position.copy(at); m.position.y += 0.06; m.scale.setScalar(0.01); m.userData = { t: 0, k }; this.scene.add(m); this.pools.push(m); }
   zzz(at, k = 1) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.zTex, transparent: true, depthWrite: false })); s.position.copy(at); s.scale.setScalar(0.5 * k); s.userData = { t: 0, k, x0: at.x }; this.scene.add(s); this.zs.push(s); }
